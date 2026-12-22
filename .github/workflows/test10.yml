@@ -1,0 +1,35 @@
+name: test10
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          cat > t.py << 'EOF'
+          import json, urllib.request
+          API = "https://webws.365scores.com/web/"
+          Q = "appTypeId=5&langId=1&timezoneName=Asia/Jerusalem&userCountryId=-1"
+          def raw(u):
+              return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30).read().decode("utf-8", "replace")
+          for gid, pid, label in [(4739257, "10284", "SOCCER"), (4798504, "71730", "BASKETBALL")]:
+              print("==", label, gid)
+              raw_game = raw(f"{API}game/?{Q}&gameId={gid}")
+              gm = json.loads(raw_game).get("game", {})
+              print("GAME KEYS WITH LINEUP/PLAYER/STAT", [k for k in gm if any(w in k.lower() for w in ["line", "player", "stat", "athlete"])])
+              cands = [
+                  f"{API}game/?{Q}&gameId={gid}&withLineups=true",
+                  f"{API}game/?{Q}&gameId={gid}&lineups=true",
+                  f"{API}game/?{Q}&gameId={gid}&withStats=true",
+                  f"{API}game/lineup/?{Q}&gameId={gid}",
+                  f"{API}game/playerStats/?{Q}&gameId={gid}",
+                  f"{API}game/athletes/?{Q}&gameId={gid}&withStats=true",
+              ]
+              for u in cands:
+                  nm = u.split("/web/")[1].split("?")[0] + ("?" + u.split("?")[1].split("&gameId")[0][:0] if False else "")
+                  try:
+                      t = raw(u)
+                      print("OK", u.split("/web/")[1][:90], "LENGTH", len(t), "HAS_PLAYER", pid in t)
+                  except Exception as e:
+                      print("FAILED", u.split("/web/")[1][:90], e)
+          EOF
+          python3 t.py
