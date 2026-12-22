@@ -26,7 +26,7 @@ h3{font-size:13px;margin:14px 16px 4px;color:#bbb}
 .team{display:flex;align-items:center;gap:6px}
 .home{justify-content:flex-end;text-align:right}
 .away{justify-content:flex-start}
-.team img,.player img,.pn img,.team-head img,.tb img{width:20px;height:20px;flex:none}
+.team img,.player img,.pn img,.team-head img,.tb img,.goal img{width:20px;height:20px;flex:none}
 .mid{font-weight:bold;text-align:center;min-width:52px}
 .livetag{color:#2ecc71;font-weight:bold;font-size:11px;margin-left:6px}
 table{width:calc(100% - 32px);margin:0 16px 4px;border-collapse:collapse;font-size:12px}
@@ -54,10 +54,14 @@ td:first-child,th:first-child{text-align:left}
 .team-head{display:flex;align-items:center;gap:6px;margin:16px 16px 0;font-weight:bold;font-size:14px}
 .player{padding:9px 16px;border-bottom:1px solid #222;font-size:14px;cursor:pointer;display:flex;align-items:center;gap:6px;user-select:none}
 .num{color:#999;min-width:24px;display:inline-block}
+.goal{display:flex;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid #222;font-size:14px}
+.goal .min{color:#f5c542;font-weight:bold;min-width:40px}
 .card{margin:12px 16px;padding:12px;background:#1b1b1b;border:1px solid #333;border-radius:8px;font-size:13px}
 .card table{margin:8px 0 0;width:100%}
 .card button{margin-top:8px;background:#333;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 10px}
 .note{padding:0 16px;font-size:12px;color:#999}
+.qtable{width:calc(100% - 32px);margin:0 16px 10px;border-collapse:collapse;font-size:13px}
+.qtable th,.qtable td{padding:6px 4px;text-align:center;border-bottom:1px solid #222}
 .row{display:flex;align-items:center;gap:8px;padding:9px 16px;border-bottom:1px solid #222;font-size:14px}
 .row select{margin-left:auto;background:#222;color:#eee;border:1px solid #444;border-radius:6px;padding:4px}
 .row input{width:18px;height:18px}
@@ -143,10 +147,6 @@ const COMP_COLORS = [
 ];
 
 // Table zones by competition ID. pos = finishing places, bg/fg = colors, label = legend text.
-// Ligat Ha'al (42): champion, Europe spots, relegation (bottom two; assumed).
-// Winner League (47): champion, playoff places (assumed 2-8).
-// Add European-spot zones here if you want them, e.g.
-// {pos:[1], bg:"#1f5fbf", fg:"#fff", label:"Champions League"}
 const ZONES = {
   42: [
     {pos:[1], bg:"#0b5e2e", fg:"#fff", label:"Champion"},
@@ -211,7 +211,6 @@ function compColor(g) {
 }
 
 // ----- Live games -----
-// Live = started, has a score, not marked finished, within LIVE_MINUTES of kickoff. Estimated.
 function hasScore(g) { return g.homeCompetitor.score != null && g.awayCompetitor.score != null; }
 function isLive(g) {
   const start = new Date(g.startTime).getTime(), now = Date.now();
@@ -220,7 +219,6 @@ function isLive(g) {
   if (/\bend|\bfinal|\bft\b|finish|full time/i.test(g.statusText || "")) return false;
   return true;
 }
-// Provisional points for a live game: leader gets a win, trailing team a loss.
 function liveDeltas(g) {
   const h = g.homeCompetitor, a = g.awayCompetitor;
   const hs = Number(h.score), as = Number(a.score);
@@ -232,18 +230,18 @@ function liveDeltas(g) {
   else { r[h.id] = {p:1,w:0,l:0,d:0,pts:0}; r[a.id] = {p:1,w:0,l:0,d:0,pts:0}; }
   return r;
 }
-// Each live team's score and whether it is winning (win), losing (loss) or level (draw)
+// Both teams show the same game score, home first. Colour says whether that team leads, trails or is level.
 function liveResults(g) {
   const h = g.homeCompetitor, a = g.awayCompetitor;
   const hs = Number(h.score), as = Number(a.score);
+  const text = h.score + "-" + a.score;
   const hc = hs > as ? "win" : hs < as ? "loss" : "draw";
   const ac = as > hs ? "win" : as < hs ? "loss" : "draw";
   const r = {};
-  r[h.id] = { score: h.score, cls: hc };
-  r[a.id] = { score: a.score, cls: ac };
+  r[h.id] = { text, cls: hc };
+  r[a.id] = { text, cls: ac };
   return r;
 }
-// Live time label: minute for football, quarter and clock for basketball, or Halftime / OT
 function liveInfo(g) {
   const s = ((g.statusText || "") + " " + (g.shortStatusText || "")).trim();
   if (/half|\bHT\b/i.test(s)) return "Halftime";
@@ -426,7 +424,6 @@ function fmt(v) {
   if (v && typeof v === "object") return v.result || v.name || "";
   return v == null ? "" : v;
 }
-
 function zoneText(z) {
   const p = z.pos.slice().sort((a, b) => a - b);
   return p.length > 1 ? p[0] + "-" + p[p.length - 1] : String(p[0]);
@@ -486,7 +483,7 @@ function standingsHtml(d, cid) {
       const z = zoneFor(idx + 1);
       const posStyle = z ? ' style="background:' + z.bg + ';color:' + z.fg + '"' : "";
       const lr = liveRes[r.c.id];
-      const liveTag = lr ? ' <span class="lscore ' + lr.cls + '">' + esc(lr.score) + '</span>' : "";
+      const liveTag = lr ? ' <span class="lscore ' + lr.cls + '">' + esc(lr.text) + '</span>' : "";
       html += '<tr><td class="pos"' + posStyle + '>' + (idx + 1) + "</td>" +
         '<td class="tb">' + (r.c.id ? logo(r.c) : "") + esc(r.c.name || "") + liveTag + "</td>" +
         cells + "</tr>";
@@ -500,6 +497,51 @@ function standingsHtml(d, cid) {
     ).join("") + "</div>";
   }
   return html || "<p class='note'>No table for this competition.</p>";
+}
+
+// ---------- Goals (soccer) and quarter scores (basketball) ----------
+
+// Goal events: tries the usual field names. Shows the field names it found if nothing matches.
+function goalsHtml(gm) {
+  const evs = gm.events || [];
+  const teams = { [gm.homeCompetitor && gm.homeCompetitor.id]: gm.homeCompetitor, [gm.awayCompetitor && gm.awayCompetitor.id]: gm.awayCompetitor };
+  const goals = evs.filter(e => {
+    const n = String((e.eventType && e.eventType.name) || e.name || e.typeName || e.type || "").toLowerCase();
+    return /goal/.test(n) && !/shootout|missed/.test(n);
+  });
+  if (!goals.length) {
+    const keys = evs[0] ? Object.keys(evs[0]).join(", ") : "none";
+    return "<p class='note'>No goal events found in the feed. Event fields: " + esc(keys) + "</p>";
+  }
+  return goals.map(e => {
+    const min = e.gameTime != null ? e.gameTime + "'" : (e.time || e.minute || "");
+    const scorer = (e.player && e.player.name) || e.playerName || (e.athlete && e.athlete.name) || e.participantName || "?";
+    const tm = teams[e.competitorId] || {};
+    return '<div class="goal"><span class="min">' + esc(min) + '</span>' +
+      (tm.id ? logo(tm) : "") + '<span>' + esc(scorer) + '</span></div>';
+  }).join("");
+}
+
+// Quarter (period) scores for basketball, read from the game's stages list
+function quartersHtml(gm) {
+  const st = gm.stages || [];
+  const rows = st.map(s => {
+    const name = s.name || s.stageName || s.shortName || "";
+    const hs = s.homeScore != null ? s.homeScore : (s.homeCompetitor && s.homeCompetitor.score);
+    const as = s.awayScore != null ? s.awayScore : (s.awayCompetitor && s.awayCompetitor.score);
+    return { name, hs, as };
+  }).filter(r => r.hs != null && r.as != null);
+  if (!rows.length) {
+    const keys = st[0] ? Object.keys(st[0]).join(", ") : "none";
+    return "<p class='note'>Quarter scores not found in the feed. Stage fields: " + esc(keys) + "</p>";
+  }
+  let hTot = 0, aTot = 0;
+  const body = rows.map(r => {
+    hTot += Number(r.hs) || 0; aTot += Number(r.as) || 0;
+    return "<tr><td>" + esc(r.name) + "</td><td>" + esc(r.hs) + "</td><td>" + esc(r.as) + "</td></tr>";
+  }).join("");
+  return "<table class='qtable'><tr><th>Period</th><th>" + esc(gm.homeCompetitor.name) + "</th><th>" +
+    esc(gm.awayCompetitor.name) + "</th></tr>" + body + "</table>";
 }
 
 // ---------- Players, lineups, basketball stats ----------
@@ -544,7 +586,7 @@ function basketBlock(list, team) {
   const rows = list.map(m => '<tr><td class="pn">' + logo(team) + esc(m.name || "?") + '</td>' +
     keys.map(k => "<td>" + esc(bStat(m, BK[k])) + "</td>").join("") + "</tr>").join("");
   return "<table><tr><th>Player</th>" + keys.map(k => "<th>" + k + "</th>").join("") + "</tr>" + rows + "</table>" +
-    "<p class='note'>Per-player game stats aren't in the free feed yet. Showing the roster.</p>";
+    "<p class='note'>Per-player game stats aren't in the free feed. Showing the roster.</p>";
 }
 
 function loadLineup() {
@@ -552,6 +594,14 @@ function loadLineup() {
   if (!g) return Promise.resolve();
   return getJson(API + "game/?" + Q + "&gameId=" + g.id).then(j => {
     const gm = j.game || {};
+    let top = "";
+    if (g._sport === 1) {
+      top += "<h2>Goals</h2>" + goalsHtml(gm);
+    } else {
+      top += "<h2>Quarter scores</h2>" + quartersHtml(gm);
+    }
+    $("events").innerHTML = top;
+
     const members = gm.members || [];
     if (!members.length) { $("lineup").innerHTML = "<p class='note'>No players in this game yet.</p>"; return; }
     let html = "";
@@ -561,7 +611,10 @@ function loadLineup() {
       html += g._sport === 1 ? soccerBlock(list, t) : basketBlock(list, t);
     });
     $("lineup").innerHTML = html;
-  }).catch(() => { $("lineup").innerHTML = "<p class='note'>Could not load players.</p>"; });
+  }).catch(() => {
+    $("events").innerHTML = "<p class='note'>Could not load the game details.</p>";
+    $("lineup").innerHTML = "<p class='note'>Could not load players.</p>";
+  });
 }
 
 function loadTable() {
@@ -615,6 +668,7 @@ function openGame(i) {
   $("panel").scrollTop = 0;
   $("ptitle").textContent = CUR.homeCompetitor.name + " - " + CUR.awayCompetitor.name;
   $("pbody").innerHTML = '<div id="pstats"></div>' +
+    '<div id="events">Loading...</div>' +
     '<h2>' + (CUR._sport === 1 ? "Lineups" : "Player stats") + '</h2>' +
     '<div id="lineup">Loading...</div>' +
     '<h2>Table: ' + esc(CUR.competitionDisplayName) + '</h2>' +
