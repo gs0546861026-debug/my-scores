@@ -1,0 +1,31 @@
+name: test11
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          cat > t.py << 'EOF'
+          import json, urllib.request
+          API = "https://webws.365scores.com/web/"
+          Q = "appTypeId=5&langId=1&timezoneName=Asia/Jerusalem&userCountryId=-1"
+          def get(u):
+              return json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30).read().decode("utf-8", "replace"))
+          for gid, label in [(4739257, "SOCCER"), (4798504, "BASKETBALL")]:
+              gm = get(f"{API}game/?{Q}&gameId={gid}&lineups=true").get("game", {})
+              print("==", label, gid)
+              print("GAME KEYS", sorted(gm.keys()))
+              mem = gm.get("members", [])
+              print("MEMBERS", len(mem))
+              keys = sorted({k for m in mem for k in m.keys()})
+              print("MEMBER KEYS", keys)
+              if mem:
+                  print("MEMBER0", json.dumps(mem[0])[:700])
+              lu = gm.get("lineups")
+              if lu is not None:
+                  print("LINEUPS TYPE", type(lu).__name__, json.dumps(lu)[:700])
+              st = gm.get("stats") or gm.get("playersStats")
+              if st is not None:
+                  print("STATS TYPE", type(st).__name__, json.dumps(st)[:500])
+          EOF
+          python3 t.py
