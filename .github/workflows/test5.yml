@@ -1,0 +1,46 @@
+name: test5
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          cat > t.py << 'EOF'
+          import json, urllib.request, datetime
+          Q = "appTypeId=5&langId=1&timezoneName=Asia/Jerusalem&userCountryId=-1"
+          def get(u):
+              with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
+                  return json.load(r)
+          today = datetime.date.today()
+          gid = None
+          for k in range(-7, 1):
+              d = (today + datetime.timedelta(days=k)).strftime("%d/%m/%Y")
+              games = get(f"https://webws.365scores.com/web/games/allscores/?{Q}&sports=1&startDate={d}&endDate={d}").get("games", [])
+              for g in games:
+                  if g.get("homeCompetitor", {}).get("score") is not None:
+                      gid = g["id"]
+                      break
+              if gid:
+                  break
+          game = get(f"https://webws.365scores.com/web/game/?{Q}&gameId={gid}").get("game", {})
+          mem = game.get("members", [])
+          aid = mem[0]["athleteId"]
+          cid = game.get("competitionId")
+          print("ATHLETE", aid, "COMP", cid, "NAME", mem[0].get("name"))
+          cands = [
+              f"https://webws.365scores.com/web/athletes/?{Q}&athleteId={aid}&withSeasons=true",
+              f"https://webws.365scores.com/web/athletes/?{Q}&athleteId={aid}&withStats=true",
+              f"https://webws.365scores.com/web/athletes/stats/?{Q}&athleteId={aid}&competitionId={cid}",
+              f"https://webws.365scores.com/web/athlete/stats/?{Q}&athleteId={aid}&competitionId={cid}",
+              f"https://webws.365scores.com/web/athletes/?{Q}&athleteId={aid}&competitionId={cid}&withStats=true",
+          ]
+          for u in cands:
+              name = u.split("/web/")[1].split("?")[0]
+              try:
+                  d = get(u)
+                  print("OK", name, "KEYS", list(d.keys()) if isinstance(d, dict) else type(d))
+                  print("   ", json.dumps(d)[:500])
+              except Exception as e:
+                  print("FAILED", name, e)
+          EOF
+          python3 t.py
