@@ -1,0 +1,22 @@
+name: test16
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          cat > t.py << 'EOF'
+          import urllib.request, re
+          UA = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.365scores.com/"}
+          u = "https://lmtsrcf.365scores.com/api/SportRadarLMT/GetWidget?partnerid=73720016&lang=1&sportTypeId=2&gameId=4812602"
+          t = urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=30).read().decode("utf-8", "replace")
+          found = set(re.findall(r"https?://[^\s\"'<>)]+", t))
+          found |= set(re.findall(r"[\"'](/?api/[^\"'\s]+)[\"']", t))
+          found |= set(re.findall(r"[\"'](\S*(?:json|Data|data|Stats|stats|Game|game)\S*)[\"']", t))
+          print("ADDRESSES", len(found))
+          for x in sorted(found)[:60]:
+              print(" ", x[:200])
+          for m in re.finditer(r"(fetch|ajax|getJSON|XMLHttpRequest)[^;]{0,200}", t):
+              print("CALL", m.group(0)[:200])
+          EOF
+          python3 t.py
