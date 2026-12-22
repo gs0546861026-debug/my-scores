@@ -1,0 +1,57 @@
+name: test8
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          cat > t.py << 'EOF'
+          import json, urllib.request, datetime
+          API = "https://webws.365scores.com/web/"
+          Q = "appTypeId=5&langId=1&timezoneName=Asia/Jerusalem&userCountryId=-1"
+          def get(u):
+              with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
+                  return json.load(r)
+          TEAMS = ["Hapoel Tel Aviv", "Maccabi Tel Aviv"]
+          found = {}
+          today = datetime.date.today()
+          for k in range(-7, 1):
+              d = (today + datetime.timedelta(days=k)).strftime("%d/%m/%Y")
+              for sport in [1, 2]:
+                  if sport in found:
+                      continue
+                  games = get(f"{API}games/allscores/?{Q}&sports={sport}&startDate={d}&endDate={d}").get("games", [])
+                  for g in games:
+                      names = g["homeCompetitor"]["name"] + g["awayCompetitor"]["name"]
+                      if g["homeCompetitor"].get("score") is not None and any(t in names for t in TEAMS):
+                          found[sport] = g["id"]
+                          break
+          for sport, name in [(1, "SOCCER"), (2, "BASKETBALL")]:
+              gid = found.get(sport)
+              print("==", name, "GAME", gid)
+              if not gid:
+                  print("no finished game found in the last 7 days")
+                  continue
+              gm = get(f"{API}game/?{Q}&gameId={gid}").get("game", {})
+              mem = gm.get("members", [])
+              keys = sorted({k for m in mem for k in m.keys()})
+              print("MEMBER KEYS", keys)
+              print("MEMBER0", json.dumps(mem[0])[:500] if mem else None)
+              aid = str(mem[0].get("athleteId")) if mem else "none"
+              cands = [
+                  f"{API}game/stats/?{Q}&games={gid}",
+                  f"{API}game/lineups/?{Q}&gameId={gid}",
+                  f"{API}game/players/?{Q}&gameId={gid}",
+                  f"{API}games/players/?{Q}&games={gid}",
+                  f"{API}game/athletes/?{Q}&gameId={gid}",
+              ]
+              for u in cands:
+                  nm = u.split("/web/")[1].split("?")[0]
+                  try:
+                      t = urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30).read().decode("utf-8", "replace")
+                      print("OK", nm, "LENGTH", len(t), "HAS_ATHLETE", aid in t)
+                      print("   ", t[:300])
+                  except Exception as e:
+                      print("FAILED", nm, e)
+          EOF
+          python3 t.py
