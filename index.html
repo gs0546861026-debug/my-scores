@@ -9,20 +9,28 @@ body{font-family:system-ui,sans-serif;margin:0;background:#111;color:#eee}
 header{padding:12px 16px;background:#b00;position:sticky;top:0;z-index:5}
 h1{font-size:18px;margin:0;text-align:center}
 h2{font-size:15px;margin:18px 16px 6px;color:#f88}
-.game{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid #222;font-size:14px;cursor:pointer}
+.game{padding:10px 16px;border-bottom:1px solid #222;font-size:14px;cursor:pointer}
 .fav{background:#2a1212}
-.comp{font-size:11px;color:#999}
+.comp{font-size:11px;color:#999;text-align:center;margin-bottom:4px}
+.match{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
 .team{display:flex;align-items:center;gap:6px}
+.home{justify-content:flex-end;text-align:right}
+.away{justify-content:flex-start}
 .team img{width:22px;height:22px}
+.mid{font-weight:bold;text-align:center;min-width:52px}
 table{width:calc(100% - 32px);margin:0 16px 10px;border-collapse:collapse;font-size:12px}
 th,td{padding:5px 3px;text-align:center;border-bottom:1px solid #222}
 td:first-child,th:first-child{text-align:left}
+.W{color:#3c3;font-weight:bold}
+.L{color:#e33;font-weight:bold}
+.D{color:#aaa;font-weight:bold}
 #status{font-size:12px;color:#999;padding:8px 16px}
 #panel{display:none;position:fixed;inset:0;background:#111;overflow:auto;z-index:9}
 #panel header{display:flex;align-items:center;gap:8px}
 #panel button.back{background:none;border:0;color:#fff;font-size:20px;padding:0 4px}
 button.load{margin:0 16px;padding:8px 12px;background:#333;color:#eee;border:1px solid #555;border-radius:6px}
-.player{padding:8px 16px;border-bottom:1px solid #222;font-size:14px}
+.player{padding:10px 16px;border-bottom:1px solid #222;font-size:14px;cursor:pointer}
+.pstats{padding:12px 16px;font-size:13px;color:#999}
 </style>
 </head>
 <body>
@@ -38,11 +46,16 @@ button.load{margin:0 16px;padding:8px 12px;background:#333;color:#eee;border:1px
 <script>
 // ===== EDIT THIS PART =====
 const CONFIG = {
-  // Only games where one of these teams plays are shown (any part of the name works)
-  teams: ["Hapoel Tel Aviv", "Maccabi Tel Aviv", "Hapoel Jerusalem", "Hapoel Holon", "Liverpool"],
-  // Games are hidden if a team name or competition name contains any of these (women's, youth, reserves)
+  // n = team name (any part works). s = sports it applies to: 1 = football, 2 = basketball
+  teams: [
+    {n: "Hapoel Tel Aviv", s: [1, 2]},
+    {n: "Maccabi Tel Aviv", s: [1, 2]},
+    {n: "Hapoel Jerusalem", s: [1, 2]},
+    {n: "Hapoel Holon", s: [2]},
+    {n: "Liverpool", s: [1]}
+  ],
+  // Games are hidden if a team or competition name matches this (women's, youth, reserves)
   exclude: /\(W\)|\bW\b|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve/i,
-  // How many days back and forward to show
   daysBack: 7,
   daysForward: 7
 };
@@ -53,16 +66,36 @@ const Q = "appTypeId=5&langId=1&timezoneName=Asia/Jerusalem&userCountryId=-1";
 const pad = n => String(n).padStart(2, "0");
 const ddmmyyyy = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const isFav = name => {
+
+// Is this team one of mine, in this sport?
+const isFav = (name, sport) => {
   const n = name || "";
-  return CONFIG.teams.some(t => n.includes(t)) && !CONFIG.exclude.test(n);
+  if (CONFIG.exclude.test(n)) return false;
+  return CONFIG.teams.some(t => t.s.includes(sport) && n.includes(t.n));
 };
 const isWanted = g =>
   !CONFIG.exclude.test(g.competitionDisplayName || "") &&
-  (isFav(g.homeCompetitor.name) || isFav(g.awayCompetitor.name));
+  (isFav(g.homeCompetitor.name, g._sport) || isFav(g.awayCompetitor.name, g._sport));
 
 // Team logo. The address pattern is not yet verified: if the image fails to load, it is removed.
 const logo = c => `<img src="https://imagecache.365scores.com/image/upload/f_png,w_44,h_44,c_limit/v${c.imageVersion ?? 1}/Competitors/${c.id}" onerror="this.remove()" alt="">`;
+
+// Form: W green, L red, D grey. Feed codes assumed: 1 = W, 0 = L, 2 = D
+const formCode = x => {
+  const s = String(x ?? "").toUpperCase();
+  if (s === "W" || s === "1") return "W";
+  if (s === "L" || s === "0") return "L";
+  if (s === "D" || s === "2" || s === "X") return "D";
+  return "";
+};
+const formHtml = v => {
+  const parts = Array.isArray(v) ? v : String(v ?? "").split(/[\s,]+/);
+  return parts
+    .map(x => formCode(typeof x === "object" && x ? (x.result ?? x.status ?? x.value) : x))
+    .filter(Boolean)
+    .map(c => `<span class="${c}">${c}</span>`)
+    .join(" ");
+};
 
 async function getJson(url) {
   const r = await fetch(url);
@@ -74,12 +107,23 @@ let G = [];
 
 async function loadGames() {
   const today = new Date();
-  const from = new Date(today); from.setDate(today.getDate() - CONFIG.daysBack);
-  const to = new Date(today); to.setDate(today.getDate() + CONFIG.daysForward);
-  const results = await Promise.all([1, 2].map(sport =>
-    getJson(`${API}games/allscores/?${Q}&sports=${sport}&startDate=${ddmmyyyy(from)}&endDate=${ddmmyyyy(to)}`)
+  // One request per day and sport, so the feed's range limit doesn't cut the window
+  const reqs = [];
+  for (let k = -CONFIG.daysBack; k <= CONFIG.daysForward; k++) {
+    const d = new Date(today);
+    d.setDate(today.getDate() + k);
+    for (const sport of [1, 2]) {
+      reqs.push({ sport, url: `${API}games/allscores/?${Q}&sports=${sport}&startDate=${ddmmyyyy(d)}&endDate=${ddmmyyyy(d)}` });
+    }
+  }
+  const results = await Promise.all(reqs.map(r =>
+    getJson(r.url).then(j => (j.games || []).map(g => ({ ...g, _sport: r.sport }))).catch(() => [])
   ));
-  G = results.flatMap(r => r.games || []).filter(isWanted);
+
+  // Remove duplicates, keep only my games
+  const seen = new Map();
+  results.flat().forEach(g => { if (!seen.has(g.id)) seen.set(g.id, g); });
+  G = [...seen.values()].filter(isWanted);
   G.sort((a, b) => a.startTime.localeCompare(b.startTime));
 
   const now = new Date();
@@ -94,14 +138,14 @@ async function loadGames() {
       const h = g.homeCompetitor, a = g.awayCompetitor;
       const played = new Date(g.startTime) < now && (h.score ?? -1) >= 0 && (a.score ?? -1) >= 0;
       const mid = played ? `${h.score} : ${a.score}` : g.startTime.slice(11, 16);
-      const fav = isFav(h.name) || isFav(a.name);
+      const fav = isFav(h.name, g._sport) || isFav(a.name, g._sport);
       html += `<div class="game ${fav ? "fav" : ""}" onclick="openGame(${g._i})">
-        <div>
-          <div class="comp">${esc(g.competitionDisplayName)}</div>
-          <div class="team">${logo(h)}${esc(h.name)}</div>
-          <div class="team">${logo(a)}${esc(a.name)}</div>
-        </div>
-        <div><b>${esc(mid)}</b></div></div>`;
+        <div class="comp">${esc(g.competitionDisplayName)}</div>
+        <div class="match">
+          <div class="team home">${esc(h.name)}${logo(h)}</div>
+          <div class="mid">${esc(mid)}</div>
+          <div class="team away">${logo(a)}${esc(a.name)}</div>
+        </div></div>`;
     }
   }
   document.getElementById("games").innerHTML = html || "<p style='padding:16px'>No games in this window.</p>";
@@ -117,6 +161,7 @@ function standingsHtml(d) {
       const name = row.competitor?.name || "";
       const cells = headers.map((h, i) => {
         let v = row[h.key] ?? row.stats?.[h.key] ?? row.values?.[i];
+        if (h.key === "recentForm") return `<td>${formHtml(v)}</td>`;
         if (Array.isArray(v)) v = v.map(x => typeof x === "object" ? (x.result ?? "") : x).join(" ");
         else if (v && typeof v === "object") v = v.result ?? v.name ?? "";
         return `<td>${esc(v ?? "")}</td>`;
@@ -141,7 +186,8 @@ async function openGame(i) {
   }
   html += `<h2>Players</h2>
     <button class="load" onclick="loadPlayers(${g.id})">Load players</button>
-    <div id="plist"></div>`;
+    <div id="plist"></div>
+    <div id="pstats"></div>`;
   document.getElementById("pbody").innerHTML = html;
 }
 
@@ -156,10 +202,20 @@ async function loadPlayers(gameId) {
       out.innerHTML = `<p style='padding:8px 16px;font-size:12px;color:#999'>Players not found. Fields inside game: ${esc(Object.keys(game).join(", "))}</p>`;
       return;
     }
-    out.innerHTML = members.map(m => `<div class="player">${esc(m.athlete?.name || m.name || "?")}</div>`).join("");
+    out.innerHTML = members.map(m => {
+      const name = m.athlete?.name || m.name || "?";
+      const id = m.athlete?.id ?? m.id ?? "";
+      return `<div class="player" onclick="showPlayer('${esc(name).replace(/'/g, "\\'")}', '${id}')">${esc(name)}</div>`;
+    }).join("");
   } catch (e) {
     out.innerHTML = "<p style='padding:8px 16px'>Could not load players.</p>";
   }
+}
+
+// Placeholder until the player stats endpoint is found
+function showPlayer(name, id) {
+  document.getElementById("pstats").innerHTML =
+    `<div class="pstats"><b>${esc(name)}</b> (id ${esc(id)}): stats by competition come in the next step.</div>`;
 }
 
 function closePanel() {
