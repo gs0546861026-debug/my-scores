@@ -1,0 +1,29 @@
+name: test6
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          cat > t.py << 'EOF'
+          import json, urllib.request
+          Q = "appTypeId=5&langId=1&timezoneName=Asia/Jerusalem&userCountryId=-1"
+          def get(u):
+              with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
+                  return r.read().decode("utf-8", "replace")
+          ATH = "87096"
+          cands = [
+              f"https://webws.365scores.com/web/stats/?{Q}&competitions=42&competitors=&withSeasons=true",
+              f"https://webws.365scores.com/web/stats/?{Q}&competitions=135&competitors=&withSeasons=true",
+              f"https://webws.365scores.com/web/game/stats/?{Q}&games=4919145",
+          ]
+          for u in cands:
+              name = u.split("/web/")[1].split("?")[0]
+              try:
+                  t = get(u)
+                  print("OK", name, "LENGTH", len(t), "HAS_ATHLETE", ATH in t)
+                  print("   ", t[:400])
+              except Exception as e:
+                  print("FAILED", name, e)
+          EOF
+          python3 t.py
