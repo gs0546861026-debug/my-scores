@@ -1,0 +1,23 @@
+name: test14
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          cat > t.py << 'EOF'
+          import json, urllib.request
+          UA = {"User-Agent": "Mozilla/5.0"}
+          u = "https://webws.365scores.com/web/game/?appTypeId=5&langId=1&timezoneName=Asia/Jerusalem&userCountryId=-1&gameId=4812602&topBookmaker=1"
+          d = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=30).read().decode("utf-8", "replace")).get("game", {})
+          print("WIDGETS")
+          for w in d.get("widgets", []):
+              print(" ", w.get("provider"), w.get("widgetUrl"))
+          print("TOP PERFORMERS")
+          for c in (d.get("topPerformers") or {}).get("categories", []):
+              hp = c.get("homePlayer") or {}
+              ap = c.get("awayPlayer") or {}
+              print(" ", c.get("name"), "|", hp.get("name"), [s.get("name") + "=" + str(s.get("value")) for s in hp.get("stats", [])])
+              print(" ", c.get("name"), "|", ap.get("name"), [s.get("name") + "=" + str(s.get("value")) for s in ap.get("stats", [])])
+          EOF
+          python3 t.py
