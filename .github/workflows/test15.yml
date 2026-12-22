@@ -1,0 +1,25 @@
+name: test15
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          cat > t.py << 'EOF'
+          import urllib.request, re
+          UA = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.365scores.com/"}
+          urls = [
+              "https://lmtsrcf.365scores.com/api/SportRadarLMT/GetWidget?partnerid=73720016&lang=1&sportTypeId=2",
+              "https://lmtsrcf.365scores.com/api/SportRadarLMT/GetWidget?partnerid=73720016&lang=1&sportTypeId=2&gameId=4812602",
+          ]
+          for u in urls:
+              try:
+                  r = urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=30)
+                  t = r.read().decode("utf-8", "replace")
+                  print("OK", u[-60:], "TYPE", r.headers.get("Content-Type"), "LENGTH", len(t))
+                  print("HAS MIN", bool(re.search(r"\bMIN", t)), "HAS PLAYER NAME", "Harper" in t, "HAS ROLLINS", "Rollins" in t)
+                  print("SNIPPET", t[:400].replace("\n", " "))
+              except Exception as e:
+                  print("FAILED", u[-60:], e)
+          EOF
+          python3 t.py
