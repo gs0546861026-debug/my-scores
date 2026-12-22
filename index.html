@@ -9,10 +9,12 @@ body{font-family:system-ui,sans-serif;margin:0;background:#111;color:#eee}
 h2{font-size:15px;margin:18px 16px 6px;color:#f88}
 h3{font-size:13px;margin:14px 16px 4px;color:#bbb}
 #topbar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 16px;font-size:12px;color:#999}
-#toggle{background:#333;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 10px;font-size:12px}
+#topbar button{background:#333;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 10px;font-size:14px}
 .game{padding:10px 16px;border-bottom:1px solid #222;font-size:14px;cursor:pointer}
-.fav{background:#2a1212}
-.comp{font-size:11px;color:#999;text-align:center;margin-bottom:4px}
+.fav{background:#3b2357;border-left:3px solid #b48cff}
+.gap{height:10px;background:#000}
+.comp{font-size:11px;color:#999;text-align:center;margin-bottom:4px;display:flex;justify-content:center;align-items:center;gap:6px}
+.comp img,.row img{width:16px;height:16px;flex:none}
 .match{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
 .team{display:flex;align-items:center;gap:6px}
 .home{justify-content:flex-end;text-align:right}
@@ -27,10 +29,10 @@ td:first-child,th:first-child{text-align:left}
 .W{color:#3c3;font-weight:bold}
 .L{color:#e33;font-weight:bold}
 .D{color:#aaa;font-weight:bold}
-#panel{display:none;position:fixed;inset:0;background:#111;overflow:auto;z-index:9}
-#panel header{position:sticky;top:0;background:#b00;padding:12px 16px;display:flex;align-items:center;gap:8px;z-index:5}
-#panel h1{font-size:16px;margin:0}
-#panel button.back{background:none;border:0;color:#fff;font-size:20px;padding:0 4px}
+#panel,#settings{display:none;position:fixed;inset:0;background:#111;overflow:auto;z-index:9}
+#panel header,#settings header{position:sticky;top:0;background:#b00;padding:12px 16px;display:flex;align-items:center;gap:8px;z-index:5}
+#panel h1,#settings h1{font-size:16px;margin:0}
+#panel button.back,#settings button.back{background:none;border:0;color:#fff;font-size:20px;padding:0 4px}
 .team-head{display:flex;align-items:center;gap:6px;margin:16px 16px 0;font-weight:bold;font-size:14px}
 .player{padding:9px 16px;border-bottom:1px solid #222;font-size:14px;cursor:pointer;display:flex;align-items:center;gap:6px;user-select:none}
 .num{color:#999;min-width:24px;display:inline-block}
@@ -38,12 +40,19 @@ td:first-child,th:first-child{text-align:left}
 .card table{margin:8px 0 0;width:100%}
 .card button{margin-top:8px;background:#333;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 10px}
 .note{padding:0 16px;font-size:12px;color:#999}
+.row{display:flex;align-items:center;gap:8px;padding:9px 16px;border-bottom:1px solid #222;font-size:14px}
+.row select{margin-left:auto;background:#222;color:#eee;border:1px solid #444;border-radius:6px;padding:4px}
+.row input{width:18px;height:18px}
+.hint{padding:8px 16px;font-size:12px;color:#999}
 </style>
 </head>
 <body>
 <div id="topbar">
   <span id="status">Page loaded, starting...</span>
-  <button id="toggle" onclick="toggleView()">Show past 7 days</button>
+  <span>
+    <button id="toggle" onclick="toggleView()">Show past 7 days</button>
+    <button onclick="openSettings()">⚙</button>
+  </span>
 </div>
 <div id="games"></div>
 
@@ -52,36 +61,54 @@ td:first-child,th:first-child{text-align:left}
   <div id="pbody"></div>
 </div>
 
+<div id="settings">
+  <header><button class="back" onclick="closeSettings()">←</button><h1>Settings</h1></header>
+  <div id="sbody"></div>
+</div>
+
 <script>
 const setStatus = t => { const s = document.getElementById("status"); if (s) s.textContent = t; };
 window.addEventListener("error", e => setStatus("Script error: " + e.message));
 setStatus("Script running...");
 
 // ===== EDIT THIS PART =====
-const CONFIG = {
-  // Games with these teams are shown. n = team name (any part works), s = sports: 1 = football, 2 = basketball
-  teams: [
-    {n: "Hapoel Tel Aviv", s: [1, 2]},
-    {n: "Maccabi Tel Aviv", s: [1, 2]},
-    {n: "Hapoel Jerusalem", s: [1, 2]},
-    {n: "Hapoel Holon", s: [2]},
-    {n: "Liverpool", s: [1]},
-    {n: "Portland", s: [2]},
-    {n: "San Antonio", s: [2]},
-    {n: "Oklahoma City", s: [2]},
-    {n: "Brooklyn", s: [2]},
-    {n: "Inter", s: [1]},
-    {n: "Milan", s: [1]},
-    {n: "Juventus", s: [1]}
-  ],
-  // All games in these competitions are shown, whoever plays
-  competitionIds: [42, 47, 569],
-  competitionNames: [/^EuroLeague$/i, /^Champions League$/i, /^World Cup$/i, /^NBA$/i],
-  // Hidden: women's, youth, reserves, Inter Miami
-  exclude: /\(W\)|\bW\b|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve|Inter Miami/i,
-  daysBack: 7,
-  daysForward: 7
-};
+// Teams: n = name pattern, s = sports (1 = football, 2 = basketball)
+const TEAMS = [
+  {id:"htel", label:"Hapoel Tel Aviv", n:/Hapoel Tel Aviv/, s:[1,2]},
+  {id:"mtel", label:"Maccabi Tel Aviv", n:/Maccabi Tel Aviv/, s:[1,2]},
+  {id:"hjer", label:"Hapoel Jerusalem", n:/Hapoel Jerusalem/, s:[1,2]},
+  {id:"holon", label:"Hapoel Holon", n:/Hapoel Holon/, s:[2]},
+  {id:"liv", label:"Liverpool", n:/Liverpool/, s:[1]},
+  {id:"por", label:"Portland Trail Blazers", n:/Trail Blazers/, s:[2]},
+  {id:"sas", label:"San Antonio Spurs", n:/San Antonio/, s:[2]},
+  {id:"okc", label:"Oklahoma City Thunder", n:/Oklahoma City/, s:[2]},
+  {id:"bkn", label:"Brooklyn Nets", n:/Brooklyn/, s:[2]},
+  {id:"int", label:"Inter", n:/\bInter\b/, s:[1]},
+  {id:"mil", label:"AC Milan", n:/\bMilan\b/, s:[1]},
+  {id:"juv", label:"Juventus", n:/Juventus/, s:[1]},
+  {id:"kfs", label:"Kfar Saba 1928", n:/Kfar Saba|Kfar Sava/, s:[1]},
+  {id:"laz", label:"Lazio", n:/Lazio/, s:[1]},
+  {id:"nap", label:"Napoli", n:/Napoli/, s:[1]},
+  {id:"rom", label:"Roma", n:/\bRoma\b/, s:[1]},
+  {id:"atm", label:"Atletico Madrid", n:/Atl.tico Madrid/, s:[1]},
+  {id:"rma", label:"Real Madrid", n:/Real Madrid/, s:[1]},
+  {id:"bar", label:"Barcelona", n:/Barcelona/, s:[1]}
+];
+
+// Competitions shown in full (all games), by ID or by name rule
+const COMP_IDS = [42, 47, 569];   // Israeli top football, Winner League, EuroLeague
+const COMP_RULES = [
+  {re:/^EuroLeague$/i},
+  {re:/^Champions League$/i},
+  {re:/^World Cup$/i},
+  {re:/State Cup|Israeli Cup|Israel Cup|Toto Cup/i, s:[1]}
+];
+
+// Hidden everywhere: women's, youth, reserves, US college, other leagues you don't follow
+const TEAM_EXCLUDE = /\(W\)|\bW\b|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve|Inter Miami|Blue|NCAA|G League/i;
+const COMP_EXCLUDE = /FIBA|Eurocup|NCAA|G League|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve/i;
+
+const DAYS_BACK = 7, DAYS_FORWARD = 7;
 // ==========================
 
 const API = "https://webws.365scores.com/web/";
@@ -92,22 +119,45 @@ const ddmmyyyy = d => pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.g
 const isoDay = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
-function isFav(name, sport) {
-  const n = name || "";
-  if (CONFIG.exclude.test(n)) return false;
-  return CONFIG.teams.some(t => t.s.indexOf(sport) >= 0 && n.indexOf(t.n) >= 0);
+// ----- Saved settings (stored on this phone) -----
+function loadSettings() {
+  try { return JSON.parse(localStorage.getItem("myScoresV2")) || {}; } catch (e) { return {}; }
 }
-function isWanted(g) {
-  if (CONFIG.exclude.test(g.competitionDisplayName || "")) return false;
-  const byComp = CONFIG.competitionIds.indexOf(g.competitionId) >= 0 ||
-    CONFIG.competitionNames.some(r => r.test(g.competitionDisplayName || ""));
-  return byComp || isFav(g.homeCompetitor.name, g._sport) || isFav(g.awayCompetitor.name, g._sport);
+let SETTINGS = loadSettings();
+SETTINGS.comp = SETTINGS.comp || {};
+SETTINGS.team = SETTINGS.team || {};
+function saveSettings() {
+  try { localStorage.setItem("myScoresV2", JSON.stringify(SETTINGS)); } catch (e) {}
 }
 
-// Team logo. The address pattern is not yet verified: if the image fails to load, it is removed.
+// ----- Matching -----
+const teamOn = id => SETTINGS.team[id] !== false;
+function isFavTeam(name, sport) {
+  return TEAMS.some(t => teamOn(t.id) && t.s.indexOf(sport) >= 0 && t.n.test(name || ""));
+}
+function compDefault(g) {
+  if (COMP_IDS.indexOf(g.competitionId) >= 0) return true;
+  return COMP_RULES.some(r => r.re.test(g.competitionDisplayName || "") && (!r.s || r.s.indexOf(g._sport) >= 0));
+}
+function gameVisible(g) {
+  const h = g.homeCompetitor.name, a = g.awayCompetitor.name;
+  if (COMP_EXCLUDE.test(g.competitionDisplayName || "")) return false;
+  if (TEAM_EXCLUDE.test(h) || TEAM_EXCLUDE.test(a)) return false;
+  const mode = SETTINGS.comp[g.competitionId] || "auto";
+  if (mode === "hide") return false;
+  if (mode === "show") return true;
+  if (compDefault(g)) return true;
+  return isFavTeam(h, g._sport) || isFavTeam(a, g._sport);
+}
+
+// ----- Logos (addresses not yet verified: a failed image is removed) -----
 function logo(c) {
   return '<img src="https://imagecache.365scores.com/image/upload/f_png,w_44,h_44,c_limit/v' +
     (c.imageVersion || 1) + '/Competitors/' + c.id + '" onerror="this.remove()" alt="">';
+}
+function compLogo(id) {
+  return '<img src="https://imagecache.365scores.com/image/upload/f_png,w_44,h_44,c_limit/v1/Competitions/' +
+    id + '" onerror="this.remove()" alt="">';
 }
 
 // Form: W green, L red, D grey. Feed codes assumed: 1 = W, 0 = L, 2 = D
@@ -136,7 +186,8 @@ function getJson(url) {
     .finally(() => clearTimeout(t));
 }
 
-let G = [];
+let ALL = [];      // every fetched game that isn't hard-excluded
+let COMPS = {};    // competitions seen, for the settings list
 let CUR = null;
 let timer = null;
 let SHOW_PAST = false;
@@ -145,7 +196,7 @@ function loadGames() {
   setStatus("Loading games...");
   const today = new Date();
   const reqs = [];
-  for (let k = -CONFIG.daysBack; k <= CONFIG.daysForward; k++) {
+  for (let k = -DAYS_BACK; k <= DAYS_FORWARD; k++) {
     const d = new Date(today);
     d.setDate(today.getDate() + k);
     [1, 2].forEach(sport => reqs.push({
@@ -156,7 +207,7 @@ function loadGames() {
   return Promise.all(reqs.map(r =>
     getJson(r.url)
       .then(j => (j.games || []).map(g => { g._sport = r.sport; return g; }))
-      .catch(() => { return null; })
+      .catch(() => null)
   )).then(results => {
     const seen = {};
     const all = [];
@@ -165,9 +216,16 @@ function loadGames() {
       if (list === null) { failed++; return; }
       list.forEach(g => { if (!seen[g.id]) { seen[g.id] = true; all.push(g); } });
     });
-    G = all.filter(isWanted);
-    G.sort((a, b) => a.startTime.localeCompare(b.startTime));
-    G.forEach((g, i) => { g._i = i; });
+    all.sort((a, b) => a.startTime.localeCompare(b.startTime));
+    ALL = all;
+    ALL.forEach((g, i) => { g._i = i; });
+
+    COMPS = {};
+    ALL.forEach(g => {
+      const name = g.competitionDisplayName || "";
+      if (!COMP_EXCLUDE.test(name)) COMPS[g.competitionId] = { name, sport: g._sport, logo: g.competitionId };
+    });
+
     render();
     setStatus("Updated " + new Date().toLocaleTimeString() + (failed ? " (" + failed + " requests failed)" : ""));
   });
@@ -176,7 +234,7 @@ function loadGames() {
 function render() {
   const now = new Date();
   const today = isoDay(now);
-  const list = G.filter(g => SHOW_PAST || g.startTime.slice(0, 10) >= today);
+  const list = ALL.filter(g => gameVisible(g) && (SHOW_PAST || g.startTime.slice(0, 10) >= today));
   const byDay = {};
   list.forEach(g => { const k = g.startTime.slice(0, 10); (byDay[k] = byDay[k] || []).push(g); });
 
@@ -184,13 +242,16 @@ function render() {
   Object.keys(byDay).forEach(day => {
     const d = new Date(day + "T12:00:00");
     html += "<h2>" + d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" }) + "</h2>";
+    let prev = null;
     byDay[day].forEach(g => {
+      if (prev && prev.competitionId !== g.competitionId) html += '<div class="gap"></div>';
+      prev = g;
       const h = g.homeCompetitor, a = g.awayCompetitor;
       const played = new Date(g.startTime) < now && h.score != null && a.score != null;
       const mid = played ? h.score + " : " + a.score : g.startTime.slice(11, 16);
-      const fav = isFav(h.name, g._sport) || isFav(a.name, g._sport);
+      const fav = isFavTeam(h.name, g._sport) || isFavTeam(a.name, g._sport);
       html += '<div class="game ' + (fav ? "fav" : "") + '" onclick="openGame(' + g._i + ')">' +
-        '<div class="comp">' + esc(g.competitionDisplayName) + '</div>' +
+        '<div class="comp">' + compLogo(g.competitionId) + '<span>' + esc(g.competitionDisplayName) + '</span></div>' +
         '<div class="match">' +
           '<div class="team home">' + esc(h.name) + logo(h) + '</div>' +
           '<div class="mid">' + esc(mid) + '</div>' +
@@ -206,6 +267,35 @@ function toggleView() {
   $("toggle").textContent = SHOW_PAST ? "Show upcoming" : "Show past 7 days";
   render();
 }
+
+// ---------- Settings ----------
+
+function openSettings() {
+  let html = "<div class='hint'>Teams: uncheck to hide a team's games.</div>";
+  TEAMS.forEach(t => {
+    html += '<div class="row"><input type="checkbox" ' + (teamOn(t.id) ? "checked" : "") +
+      ' onchange="setTeam(\'' + t.id + '\', this.checked)">' + esc(t.label) + '</div>';
+  });
+  html += "<h2>Competitions</h2><div class='hint'>Auto = your teams' games, plus the default competitions. Show all = every game. Hide = none.</div>";
+  const comps = Object.keys(COMPS).map(id => ({ id, ...COMPS[id] }))
+    .sort((a, b) => a.sport - b.sport || a.name.localeCompare(b.name));
+  comps.forEach(c => {
+    const mode = SETTINGS.comp[c.id] || "auto";
+    html += '<div class="row">' + compLogo(c.id) + '<span>' + esc(c.name) + '</span>' +
+      '<select onchange="setComp(' + c.id + ', this.value)">' +
+      ["auto", "show", "hide"].map(v => '<option value="' + v + '"' + (mode === v ? " selected" : "") + '>' +
+        (v === "auto" ? "Auto" : v === "show" ? "Show all" : "Hide") + '</option>').join("") +
+      '</select></div>';
+  });
+  $("sbody").innerHTML = html;
+  $("settings").style.display = "block";
+  $("settings").scrollTop = 0;
+}
+function closeSettings() { $("settings").style.display = "none"; }
+function setTeam(id, on) { SETTINGS.team[id] = on; saveSettings(); render(); }
+function setComp(id, v) { SETTINGS.comp[id] = v; saveSettings(); render(); }
+
+// ---------- Standings ----------
 
 function standingsHtml(d) {
   let html = "";
@@ -321,10 +411,10 @@ function showPlayer(el) {
   });
 }
 
-// ---------- Panel ----------
+// ---------- Game panel ----------
 
 function openGame(i) {
-  CUR = G[i];
+  CUR = ALL[i];
   clearInterval(timer);
   $("panel").style.display = "block";
   $("panel").scrollTop = 0;
