@@ -1,0 +1,30 @@
+name: test13
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          cat > t.py << 'EOF'
+          import json, urllib.request
+          UA = {"User-Agent": "Mozilla/5.0"}
+          def raw(u):
+              return urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=30).read().decode("utf-8", "replace")
+          GID = 4812602
+          urls = [
+              f"https://webws.365scores.com/web/game/?appTypeId=5&langId=2&timezoneName=Asia%2FJerusalem&userCountryId=6&gameId={GID}&topBookmaker=1",
+              f"https://webws.365scores.com/web/game/?appTypeId=5&langId=1&timezoneName=Asia/Jerusalem&userCountryId=-1&gameId={GID}&lineups=true",
+          ]
+          for u in urls:
+              t = raw(u)
+              print("LENGTH", len(t))
+              d = json.loads(t).get("game", {})
+              mem = d.get("members", [])
+              print("MEMBERS", len(mem))
+              withstats = [m for m in mem if m.get("stats") or m.get("statistics")]
+              print("MEMBERS WITH STATS", len(withstats))
+              if withstats:
+                  print("SAMPLE", json.dumps(withstats[0])[:800])
+              print("GAME KEYS WITH STAT", [k for k in d if "stat" in k.lower() or "player" in k.lower()])
+          EOF
+          python3 t.py
