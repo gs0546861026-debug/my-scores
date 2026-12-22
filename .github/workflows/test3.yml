@@ -1,0 +1,20 @@
+name: test3
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          cat > t.py << 'EOF'
+          import json, urllib.request
+          for cid in [42, 47]:
+              url = f"https://webws.365scores.com/web/standings/?appTypeId=5&langId=1&timezoneName=Asia/Jerusalem&userCountryId=-1&competitions={cid}&withSeasons=true"
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
+                      d = json.load(r)
+                      print("== comp", cid, "keys:", list(d.keys()))
+                      print(json.dumps(d)[:800])
+              except Exception as e:
+                  print("== comp", cid, "FAILED", e)
+          EOF
+          python3 t.py
