@@ -20,7 +20,7 @@ h3{font-size:13px;margin:14px 16px 4px;color:#bbb}
 .game.lo{background:#161616}
 .game.hi{background:#3b2357}
 .gap{height:10px;background:#000}
-.comp{font-size:11px;color:#ccc;text-align:center;margin-bottom:4px;display:flex;justify-content:center;align-items:center;gap:6px}
+.comp{font-size:11px;color:#ccc;text-align:center;margin-bottom:4px;display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap}
 .comp img,.row img{width:16px;height:16px;flex:none}
 .match{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
 .team{display:flex;align-items:center;gap:6px}
@@ -28,22 +28,29 @@ h3{font-size:13px;margin:14px 16px 4px;color:#bbb}
 .away{justify-content:flex-start}
 .team img,.player img,.pn img,.team-head img,.tb img{width:20px;height:20px;flex:none}
 .mid{font-weight:bold;text-align:center;min-width:52px}
-.livetag{color:#2ecc71;font-weight:bold;margin-left:6px;font-size:11px}
-.live{display:inline-block;width:9px;height:9px;border-radius:50%;background:#2ecc71;margin-left:6px;vertical-align:middle;box-shadow:0 0 5px #2ecc71}
-table{width:calc(100% - 32px);margin:0 16px 10px;border-collapse:collapse;font-size:12px}
+.livetag{color:#2ecc71;font-weight:bold;font-size:11px;margin-left:6px}
+table{width:calc(100% - 32px);margin:0 16px 4px;border-collapse:collapse;font-size:12px}
 th,td{padding:5px 3px;text-align:center;border-bottom:1px solid #222}
 td:first-child,th:first-child{text-align:left}
+.pos{border-radius:4px;font-weight:bold;min-width:22px}
 .tb{text-align:left;white-space:nowrap}
 .tb img{vertical-align:middle;margin-right:4px}
+.lscore{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;font-weight:bold;font-size:11px;color:#fff;vertical-align:middle}
+.lscore.win{background:#1e8f4e}
+.lscore.loss{background:#c62828}
+.lscore.draw{background:#e8741c}
+.legend{margin:0 16px 12px;font-size:11px;color:#aaa;display:flex;flex-wrap:wrap;gap:10px}
+.legend span.sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:middle}
 .pn{text-align:left;white-space:nowrap}
 .pn img{vertical-align:middle;margin-right:4px}
 .W{color:#3c3;font-weight:bold}
 .L{color:#e33;font-weight:bold}
 .D{color:#aaa;font-weight:bold}
 #panel,#settings{display:none;position:fixed;inset:0;background:#111;overflow:auto;z-index:9}
-#phead,#settings header{position:sticky;top:0;background:#b00;color:#fff;padding:12px 16px;display:flex;align-items:center;gap:10px;z-index:5}
+#phead,#settings header{position:sticky;top:0;background:#b00;color:#fff;padding:8px 12px;display:flex;align-items:center;gap:6px;z-index:5}
 #phead h1,#settings h1{font-size:16px;margin:0}
-.back{background:none;border:0;color:inherit;font-size:30px;line-height:1;padding:2px 10px 2px 2px;cursor:pointer}
+.back{width:48px;height:48px;display:flex;align-items:center;justify-content:center;background:none;border:0;color:inherit;padding:0;margin-left:-8px;cursor:pointer;flex:none}
+.back svg{width:34px;height:34px}
 .team-head{display:flex;align-items:center;gap:6px;margin:16px 16px 0;font-weight:bold;font-size:14px}
 .player{padding:9px 16px;border-bottom:1px solid #222;font-size:14px;cursor:pointer;display:flex;align-items:center;gap:6px;user-select:none}
 .num{color:#999;min-width:24px;display:inline-block}
@@ -68,12 +75,18 @@ td:first-child,th:first-child{text-align:left}
 <div id="games"></div>
 
 <div id="panel">
-  <header id="phead"><button class="back" onclick="closePanel()">←</button><h1 id="ptitle"></h1></header>
+  <header id="phead">
+    <button class="back" onclick="closePanel()" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <h1 id="ptitle"></h1>
+  </header>
   <div id="pbody"></div>
 </div>
 
 <div id="settings">
-  <header><button class="back" onclick="closeSettings()">←</button><h1>Settings</h1></header>
+  <header>
+    <button class="back" onclick="closeSettings()" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <h1>Settings</h1>
+  </header>
   <div id="sbody"></div>
 </div>
 
@@ -102,7 +115,15 @@ const TEAMS = [
   {id:"rom", label:"Roma", n:/\bRoma\b/, s:[1]},
   {id:"atm", label:"Atletico Madrid", n:/Atl.tico Madrid/, s:[1]},
   {id:"rma", label:"Real Madrid", n:/Real Madrid/, s:[1]},
-  {id:"bar", label:"Barcelona", n:/Barcelona/, s:[1]}
+  {id:"bar", label:"Barcelona", n:/Barcelona/, s:[1]},
+  {id:"bjer", label:"Beitar Jerusalem", n:/Beitar Jerusalem/, s:[1]},
+  {id:"mhai", label:"Maccabi Haifa", n:/Maccabi Haifa/, s:[1]},
+  {id:"hhai", label:"Hapoel Haifa", n:/Hapoel Haifa/, s:[1]},
+  {id:"mpt", label:"Maccabi Petah Tikva", n:/Maccabi Petah Tikva/, s:[1]},
+  {id:"byeh", label:"Bnei Yehuda", n:/Bnei Yehuda/, s:[1]},
+  {id:"hbs", label:"Hapoel Beer Sheva", n:/Hapoel Beer Sheva/, s:[1]},
+  {id:"bsak", label:"Bnei Sakhnin", n:/Bnei Sakhnin/, s:[1]},
+  {id:"mnet", label:"Maccabi Netanya", n:/Maccabi Netanya/, s:[1]}
 ];
 
 const COMP_IDS = [42, 47, 569];
@@ -121,11 +142,28 @@ const COMP_COLORS = [
   {re:/^Serie A$/i, bg:"#f2f2f2", fg:"#111"}
 ];
 
+// Table zones by competition ID. pos = finishing places, bg/fg = colors, label = legend text.
+// Ligat Ha'al (42): champion, Europe spots, relegation (bottom two; assumed).
+// Winner League (47): champion, playoff places (assumed 2-8).
+// Add European-spot zones here if you want them, e.g.
+// {pos:[1], bg:"#1f5fbf", fg:"#fff", label:"Champions League"}
+const ZONES = {
+  42: [
+    {pos:[1], bg:"#0b5e2e", fg:"#fff", label:"Champion"},
+    {pos:[2,3,4], bg:"#7fe0a0", fg:"#000", label:"Europe"},
+    {pos:[13,14], bg:"#c62828", fg:"#fff", label:"Relegation"}
+  ],
+  47: [
+    {pos:[1], bg:"#0b5e2e", fg:"#fff", label:"Champion"},
+    {pos:[2,3,4,5,6,7,8], bg:"#7fe0a0", fg:"#000", label:"Playoffs"}
+  ]
+};
+
 const TEAM_EXCLUDE = /\(W\)|\bW\b|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve|Inter Miami|Blue|NCAA|G League/i;
 const COMP_EXCLUDE = /FIBA|Eurocup|NCAA|G League|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve/i;
 
 const DAYS_BACK = 7, DAYS_FORWARD = 7;
-const LIVE_MINUTES = 180;   // a game counts as live for this long after kickoff, unless marked finished
+const LIVE_MINUTES = 180;
 // ==========================
 
 const API = "https://webws.365scores.com/web/";
@@ -173,8 +211,7 @@ function compColor(g) {
 }
 
 // ----- Live games -----
-// Live = started, has a score, not marked finished, and within LIVE_MINUTES of kickoff.
-// Estimated: the exact live flag in the feed is not yet confirmed.
+// Live = started, has a score, not marked finished, within LIVE_MINUTES of kickoff. Estimated.
 function hasScore(g) { return g.homeCompetitor.score != null && g.awayCompetitor.score != null; }
 function isLive(g) {
   const start = new Date(g.startTime).getTime(), now = Date.now();
@@ -194,6 +231,36 @@ function liveDeltas(g) {
   else if (g._sport === 1) { r[h.id] = {p:1,w:0,l:0,d:1,pts:1}; r[a.id] = {p:1,w:0,l:0,d:1,pts:1}; }
   else { r[h.id] = {p:1,w:0,l:0,d:0,pts:0}; r[a.id] = {p:1,w:0,l:0,d:0,pts:0}; }
   return r;
+}
+// Each live team's score and whether it is winning (win), losing (loss) or level (draw)
+function liveResults(g) {
+  const h = g.homeCompetitor, a = g.awayCompetitor;
+  const hs = Number(h.score), as = Number(a.score);
+  const hc = hs > as ? "win" : hs < as ? "loss" : "draw";
+  const ac = as > hs ? "win" : as < hs ? "loss" : "draw";
+  const r = {};
+  r[h.id] = { score: h.score, cls: hc };
+  r[a.id] = { score: a.score, cls: ac };
+  return r;
+}
+// Live time label: minute for football, quarter and clock for basketball, or Halftime / OT
+function liveInfo(g) {
+  const s = ((g.statusText || "") + " " + (g.shortStatusText || "")).trim();
+  if (/half|\bHT\b/i.test(s)) return "Halftime";
+  if (g._sport === 2) {
+    const ot = s.match(/OT\s*(\d)|(\d)\s*OT|(\d)(?:st|nd|rd|th)?\s*Overtime/i);
+    if (ot) { const n = ot[1] || ot[2] || ot[3]; return n ? "OT" + n : "Overtime"; }
+    if (/overtime|extra/i.test(s)) return "Overtime";
+    const q = s.match(/Q\s*([1-4])|([1-4])(?:st|nd|rd|th)\s*Q|([1-4])(?:st|nd|rd|th)\s*Quarter/i);
+    const qn = q ? (q[1] || q[2] || q[3]) : null;
+    const clock = g.gameTimeDisplay || "";
+    if (qn) return "Q" + qn + (clock ? " " + clock : "");
+    return clock || s || "LIVE";
+  }
+  if (g.gameTimeDisplay) return g.gameTimeDisplay;
+  if (g.gameTime != null && g.gameTime !== "") return g.gameTime + "'";
+  const m = Math.max(0, Math.floor((Date.now() - new Date(g.startTime).getTime()) / 60000));
+  return m + "'";
 }
 
 // ----- Logos (addresses not yet verified: a failed image is removed) -----
@@ -301,7 +368,7 @@ function render() {
       const cls = (g._sport === 1 ? "fb" : "bk") + (hi ? " hi" : " lo");
       html += '<div class="game ' + cls + '" onclick="openGame(' + g._i + ')">' +
         '<div class="comp">' + compLogo(g.competitionId) + '<span>' + esc(g.competitionDisplayName) + '</span>' +
-          (live ? '<span class="livetag">● LIVE</span>' : '') + '</div>' +
+          (live ? '<span class="livetag">LIVE · ' + esc(liveInfo(g)) + '</span>' : '') + '</div>' +
         '<div class="match">' +
           '<div class="team home">' + esc(h.name) + logo(h) + '</div>' +
           '<div class="mid">' + esc(mid) + '</div>' +
@@ -345,7 +412,7 @@ function closeSettings() { $("settings").style.display = "none"; }
 function setTeam(id, on) { SETTINGS.team[id] = on; saveSettings(); render(); }
 function setComp(id, v) { SETTINGS.comp[id] = v; saveSettings(); render(); }
 
-// ---------- Standings (with live adjustment and positions) ----------
+// ---------- Standings ----------
 
 function getRaw(row, key, i) {
   if (row[key] != null) return row[key];
@@ -360,19 +427,26 @@ function fmt(v) {
   return v == null ? "" : v;
 }
 
+function zoneText(z) {
+  const p = z.pos.slice().sort((a, b) => a - b);
+  return p.length > 1 ? p[0] + "-" + p[p.length - 1] : String(p[0]);
+}
+
 function standingsHtml(d, cid) {
-  // Sum the provisional adjustments of live games in this competition
-  const acc = {}, liveIds = {};
+  const acc = {}, liveRes = {};
   LIVE_GAMES.filter(g => g.competitionId === cid).forEach(g => {
     const dl = liveDeltas(g);
     Object.keys(dl).forEach(id => {
-      liveIds[id] = true;
       const o = acc[id] || { p: 0, w: 0, l: 0, d: 0, pts: 0 };
       const x = dl[id];
       o.p += x.p; o.w += x.w; o.l += x.l; o.d += x.d; o.pts += x.pts;
       acc[id] = o;
     });
+    Object.assign(liveRes, liveResults(g));
   });
+
+  const zones = (ZONES[cid] || []).filter(z => z.pos && z.pos.length);
+  const zoneFor = pos => zones.find(z => z.pos.indexOf(pos) >= 0);
 
   let html = "";
   (d.standings || []).forEach(st => {
@@ -392,7 +466,7 @@ function standingsHtml(d, cid) {
         if (has("d"))   vals[K.d]   = num(vals[K.d]) + o.d;
         if (has("pts")) vals[K.pts] = num(vals[K.pts]) + o.pts;
       }
-      return { c, vals, adjusted: !!o, live: !!liveIds[c.id], origIndex: i };
+      return { c, vals, adjusted: !!o, origIndex: i };
     });
 
     if (rows.some(r => r.adjusted) && has("pts")) {
@@ -409,12 +483,22 @@ function standingsHtml(d, cid) {
         if (h.key === "recentForm") return "<td>" + formHtml(r.vals[h.key]) + "</td>";
         return "<td>" + esc(fmt(r.vals[h.key])) + "</td>";
       }).join("");
-      html += "<tr><td>" + (idx + 1) + "</td>" +
-        '<td class="tb">' + (r.c.id ? logo(r.c) : "") + esc(r.c.name || "") + (r.live ? '<span class="live"></span>' : "") + "</td>" +
+      const z = zoneFor(idx + 1);
+      const posStyle = z ? ' style="background:' + z.bg + ';color:' + z.fg + '"' : "";
+      const lr = liveRes[r.c.id];
+      const liveTag = lr ? ' <span class="lscore ' + lr.cls + '">' + esc(lr.score) + '</span>' : "";
+      html += '<tr><td class="pos"' + posStyle + '>' + (idx + 1) + "</td>" +
+        '<td class="tb">' + (r.c.id ? logo(r.c) : "") + esc(r.c.name || "") + liveTag + "</td>" +
         cells + "</tr>";
     });
     html += "</table>";
   });
+
+  if (zones.length) {
+    html += '<div class="legend">' + zones.map(z =>
+      '<span><span class="sw" style="background:' + z.bg + '"></span>' + esc(z.label) + ' (' + zoneText(z) + ')</span>'
+    ).join("") + "</div>";
+  }
   return html || "<p class='note'>No table for this competition.</p>";
 }
 
