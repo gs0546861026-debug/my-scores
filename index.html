@@ -8,7 +8,8 @@
 body{font-family:system-ui,sans-serif;margin:0;background:#111;color:#eee}
 h2{font-size:15px;margin:18px 16px 6px;color:#f88}
 h3{font-size:13px;margin:14px 16px 4px;color:#bbb}
-#status{font-size:12px;color:#999;padding:8px 16px}
+#topbar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 16px;font-size:12px;color:#999}
+#toggle{background:#333;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 10px;font-size:12px}
 .game{padding:10px 16px;border-bottom:1px solid #222;font-size:14px;cursor:pointer}
 .fav{background:#2a1212}
 .comp{font-size:11px;color:#999;text-align:center;margin-bottom:4px}
@@ -40,7 +41,10 @@ td:first-child,th:first-child{text-align:left}
 </style>
 </head>
 <body>
-<div id="status">Loading...</div>
+<div id="topbar">
+  <span id="status">Loading games...</span>
+  <button id="toggle" onclick="toggleView()">Show past 7 days</button>
+</div>
 <div id="games"></div>
 
 <div id="panel">
@@ -49,6 +53,9 @@ td:first-child,th:first-child{text-align:left}
 </div>
 
 <script>
+// Shows any script error on screen instead of leaving "Loading"
+window.onerror = (msg) => { document.getElementById("status").textContent = "Script error: " + msg; };
+
 // ===== EDIT THIS PART =====
 const CONFIG = {
   // Games with these teams are shown. n = team name (any part works), s = sports: 1 = football, 2 = basketball
@@ -69,70 +76,4 @@ const CONFIG = {
   // All games in these competitions are shown, whoever plays
   competitionIds: [42, 47, 569],          // Israeli top football, Winner League, EuroLeague
   competitionNames: [/^EuroLeague$/i, /^Champions League$/i, /^World Cup$/i, /^NBA$/i],
-  // Games are hidden if a team or competition name matches this (women's, youth, reserves, Inter Miami)
-  exclude: /\(W\)|\bW\b|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve|Inter Miami/i,
-  daysBack: 7,
-  daysForward: 7
-};
-// ==========================
-
-const API = "https://webws.365scores.com/web/";
-const Q = "appTypeId=5&langId=1&timezoneName=Asia/Jerusalem&userCountryId=-1";
-const $ = id => document.getElementById(id);
-const pad = n => String(n).padStart(2, "0");
-const ddmmyyyy = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-
-const isFav = (name, sport) => {
-  const n = name || "";
-  if (CONFIG.exclude.test(n)) return false;
-  return CONFIG.teams.some(t => t.s.includes(sport) && n.includes(t.n));
-};
-const isWantedCompetition = g =>
-  CONFIG.competitionIds.includes(g.competitionId) ||
-  CONFIG.competitionNames.some(r => r.test(g.competitionDisplayName || ""));
-const isWanted = g =>
-  !CONFIG.exclude.test(g.competitionDisplayName || "") &&
-  (isWantedCompetition(g) || isFav(g.homeCompetitor.name, g._sport) || isFav(g.awayCompetitor.name, g._sport));
-
-// Team logo. The address pattern is not yet verified: if the image fails to load, it is removed.
-const logo = c => `<img src="https://imagecache.365scores.com/image/upload/f_png,w_44,h_44,c_limit/v${c.imageVersion ?? 1}/Competitors/${c.id}" onerror="this.remove()" alt="">`;
-
-// Form: W green, L red, D grey. Feed codes assumed: 1 = W, 0 = L, 2 = D
-const formCode = x => {
-  const s = String(x ?? "").toUpperCase();
-  if (s === "W" || s === "1") return "W";
-  if (s === "L" || s === "0") return "L";
-  if (s === "D" || s === "2" || s === "X") return "D";
-  return "";
-};
-const formHtml = v => {
-  const parts = Array.isArray(v) ? v : String(v ?? "").split(/[\s,]+/);
-  return parts
-    .map(x => formCode(typeof x === "object" && x ? (x.result ?? x.status ?? x.value) : x))
-    .filter(Boolean)
-    .map(c => `<span class="${c}">${c}</span>`)
-    .join(" ");
-};
-
-async function getJson(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error("HTTP " + r.status);
-  return r.json();
-}
-
-let G = [];
-let CUR = null;
-let timer = null;
-
-async function loadGames() {
-  const today = new Date();
-  const reqs = [];
-  for (let k = -CONFIG.daysBack; k <= CONFIG.daysForward; k++) {
-    const d = new Date(today);
-    d.setDate(today.getDate() + k);
-    for (const sport of [1, 2]) {
-      reqs.push({ sport, url: `${API}games/allscores/?${Q}&sports=${sport}&startDate=${ddmmyyyy(d)}&endDate=${ddmmyyyy(d)}` });
-    }
-  }
-  const results
+  // Games are hidden if a team or competition name matches this
