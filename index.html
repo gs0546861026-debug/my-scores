@@ -40,8 +40,11 @@ button.load{margin:0 16px;padding:8px 12px;background:#333;color:#eee;border:1px
 const CONFIG = {
   // Only games where one of these teams plays are shown (any part of the name works)
   teams: ["Hapoel Tel Aviv", "Maccabi Tel Aviv", "Hapoel Jerusalem", "Hapoel Holon", "Liverpool"],
-  // Games with these words in a team name are hidden (youth and women's teams)
-  exclude: ["U19", "U21", "U20", "U23", "(W)", "Women"]
+  // Games are hidden if a team name or competition name contains any of these (women's, youth, reserves)
+  exclude: /\(W\)|\bW\b|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve/i,
+  // How many days back and forward to show
+  daysBack: 7,
+  daysForward: 7
 };
 // ==========================
 
@@ -52,9 +55,11 @@ const ddmmyyyy = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullY
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const isFav = name => {
   const n = name || "";
-  return CONFIG.teams.some(t => n.includes(t)) && !CONFIG.exclude.some(x => n.includes(x));
+  return CONFIG.teams.some(t => n.includes(t)) && !CONFIG.exclude.test(n);
 };
-const isWanted = g => isFav(g.homeCompetitor.name) || isFav(g.awayCompetitor.name);
+const isWanted = g =>
+  !CONFIG.exclude.test(g.competitionDisplayName || "") &&
+  (isFav(g.homeCompetitor.name) || isFav(g.awayCompetitor.name));
 
 // Team logo. The address pattern is not yet verified: if the image fails to load, it is removed.
 const logo = c => `<img src="https://imagecache.365scores.com/image/upload/f_png,w_44,h_44,c_limit/v${c.imageVersion ?? 1}/Competitors/${c.id}" onerror="this.remove()" alt="">`;
@@ -69,8 +74,8 @@ let G = [];
 
 async function loadGames() {
   const today = new Date();
-  const from = new Date(today); from.setDate(today.getDate() - 2);
-  const to = new Date(today); to.setDate(today.getDate() + 2);
+  const from = new Date(today); from.setDate(today.getDate() - CONFIG.daysBack);
+  const to = new Date(today); to.setDate(today.getDate() + CONFIG.daysForward);
   const results = await Promise.all([1, 2].map(sport =>
     getJson(`${API}games/allscores/?${Q}&sports=${sport}&startDate=${ddmmyyyy(from)}&endDate=${ddmmyyyy(to)}`)
   ));
@@ -105,13 +110,15 @@ async function loadGames() {
 function standingsHtml(d) {
   let html = "";
   for (const st of d.standings || []) {
-    const headers = st.headers || [];
+    // "nextMatch" holds match objects the page can't show as text, so it is hidden
+    const headers = (st.headers || []).filter(h => h.key !== "nextMatch");
     html += `<h2>${esc(st.displayName)}</h2><table><tr><th>Team</th>${headers.map(h => `<th>${esc(h.name)}</th>`).join("")}</tr>`;
     for (const row of st.rows || []) {
       const name = row.competitor?.name || "";
       const cells = headers.map((h, i) => {
         let v = row[h.key] ?? row.stats?.[h.key] ?? row.values?.[i];
         if (Array.isArray(v)) v = v.map(x => typeof x === "object" ? (x.result ?? "") : x).join(" ");
+        else if (v && typeof v === "object") v = v.result ?? v.name ?? "";
         return `<td>${esc(v ?? "")}</td>`;
       }).join("");
       html += `<tr><td>${esc(name)}</td>${cells}</tr>`;
@@ -143,9 +150,10 @@ async function loadPlayers(gameId) {
   out.innerHTML = "<p style='padding:8px 16px'>Loading...</p>";
   try {
     const d = await getJson(`${API}game/?${Q}&gameId=${gameId}`);
-    const members = d.members || d.lineups?.members || [];
+    const game = d.game || {};
+    const members = game.members || [];
     if (!members.length) {
-      out.innerHTML = `<p style='padding:8px 16px;font-size:12px;color:#999'>Players not found in this feed. Fields: ${esc(Object.keys(d).join(", "))}</p>`;
+      out.innerHTML = `<p style='padding:8px 16px;font-size:12px;color:#999'>Players not found. Fields inside game: ${esc(Object.keys(game).join(", "))}</p>`;
       return;
     }
     out.innerHTML = members.map(m => `<div class="player">${esc(m.athlete?.name || m.name || "?")}</div>`).join("");
