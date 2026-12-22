@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#bb0000">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
 <title>Scores</title>
 <style>
 body{font-family:system-ui,sans-serif;margin:0;background:#111;color:#eee}
@@ -10,11 +14,11 @@ h2{font-size:15px;margin:18px 16px 6px;color:#f88}
 h3{font-size:13px;margin:14px 16px 4px;color:#bbb}
 #topbar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 16px;font-size:12px;color:#999}
 #topbar button{background:#333;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 10px;font-size:14px}
-.game{padding:10px 16px;border-bottom:1px solid #222;font-size:14px;cursor:pointer}
-.fb.lo{background:#1a2b20}
-.fb.hi{background:#1e6b3a;border-left:3px solid #4fd17a}
-.bk.lo{background:#3a2a1a}
-.bk.hi{background:#9a5518;border-left:3px solid #ff9d3c}
+.game{padding:10px 16px 10px 13px;border-bottom:1px solid #222;border-left:4px solid;font-size:14px;cursor:pointer}
+.game.fb{border-left-color:#2ecc71}
+.game.bk{border-left-color:#ff9d3c}
+.game.lo{background:#161616}
+.game.hi{background:#3b2357}
 .gap{height:10px;background:#000}
 .comp{font-size:11px;color:#ccc;text-align:center;margin-bottom:4px;display:flex;justify-content:center;align-items:center;gap:6px}
 .comp img,.row img{width:16px;height:16px;flex:none}
@@ -24,6 +28,8 @@ h3{font-size:13px;margin:14px 16px 4px;color:#bbb}
 .away{justify-content:flex-start}
 .team img,.player img,.pn img,.team-head img,.tb img{width:20px;height:20px;flex:none}
 .mid{font-weight:bold;text-align:center;min-width:52px}
+.livetag{color:#2ecc71;font-weight:bold;margin-left:6px;font-size:11px}
+.live{display:inline-block;width:9px;height:9px;border-radius:50%;background:#2ecc71;margin-left:6px;vertical-align:middle;box-shadow:0 0 5px #2ecc71}
 table{width:calc(100% - 32px);margin:0 16px 10px;border-collapse:collapse;font-size:12px}
 th,td{padding:5px 3px;text-align:center;border-bottom:1px solid #222}
 td:first-child,th:first-child{text-align:left}
@@ -77,7 +83,6 @@ window.addEventListener("error", e => setStatus("Script error: " + e.message));
 setStatus("Script running...");
 
 // ===== EDIT THIS PART =====
-// Teams: n = name pattern, s = sports (1 = football, 2 = basketball)
 const TEAMS = [
   {id:"htel", label:"Hapoel Tel Aviv", n:/Hapoel Tel Aviv/, s:[1,2]},
   {id:"mtel", label:"Maccabi Tel Aviv", n:/Maccabi Tel Aviv/, s:[1,2]},
@@ -100,8 +105,7 @@ const TEAMS = [
   {id:"bar", label:"Barcelona", n:/Barcelona/, s:[1]}
 ];
 
-// Competitions shown in full (all games), by ID or by name rule
-const COMP_IDS = [42, 47, 569];   // Israeli top football, Winner League, EuroLeague
+const COMP_IDS = [42, 47, 569];
 const COMP_RULES = [
   {re:/^EuroLeague$/i},
   {re:/^Champions League$/i},
@@ -109,20 +113,19 @@ const COMP_RULES = [
   {re:/State Cup|Israeli Cup|Israel Cup|Toto Cup/i, s:[1]}
 ];
 
-// Panel colors per competition. First match wins. Default is red.
 const COMP_COLORS = [
-  {ids:[42, 47], bg:"#1f5fbf", fg:"#fff"},            // Israeli top football and Winner League: blue
-  {re:/^Champions League$/i, bg:"#0b2a6f", fg:"#fff"}, // dark blue
-  {re:/^EuroLeague$/i, bg:"#e8741c", fg:"#000"},       // orange
-  {re:/^Premier League$/i, bg:"#6a2c91", fg:"#fff"},   // purple
-  {re:/^Serie A$/i, bg:"#f2f2f2", fg:"#111"}           // white
+  {ids:[42, 47], bg:"#1f5fbf", fg:"#fff"},
+  {re:/^Champions League$/i, bg:"#0b2a6f", fg:"#fff"},
+  {re:/^EuroLeague$/i, bg:"#e8741c", fg:"#000"},
+  {re:/^Premier League$/i, bg:"#6a2c91", fg:"#fff"},
+  {re:/^Serie A$/i, bg:"#f2f2f2", fg:"#111"}
 ];
 
-// Hidden everywhere: women's, youth, reserves, US college, other leagues you don't follow
 const TEAM_EXCLUDE = /\(W\)|\bW\b|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve|Inter Miami|Blue|NCAA|G League/i;
 const COMP_EXCLUDE = /FIBA|Eurocup|NCAA|G League|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve/i;
 
 const DAYS_BACK = 7, DAYS_FORWARD = 7;
+const LIVE_MINUTES = 180;   // a game counts as live for this long after kickoff, unless marked finished
 // ==========================
 
 const API = "https://webws.365scores.com/web/";
@@ -133,7 +136,7 @@ const ddmmyyyy = d => pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.g
 const isoDay = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
-// ----- Saved settings (stored on this phone) -----
+// ----- Saved settings (on this phone) -----
 function loadSettings() {
   try { return JSON.parse(localStorage.getItem("myScoresV2")) || {}; } catch (e) { return {}; }
 }
@@ -169,6 +172,30 @@ function compColor(g) {
   return hit ? { bg: hit.bg, fg: hit.fg } : { bg: "#b00", fg: "#fff" };
 }
 
+// ----- Live games -----
+// Live = started, has a score, not marked finished, and within LIVE_MINUTES of kickoff.
+// Estimated: the exact live flag in the feed is not yet confirmed.
+function hasScore(g) { return g.homeCompetitor.score != null && g.awayCompetitor.score != null; }
+function isLive(g) {
+  const start = new Date(g.startTime).getTime(), now = Date.now();
+  if (now < start || now > start + LIVE_MINUTES * 60000) return false;
+  if (!hasScore(g) || g.justEnded) return false;
+  if (/\bend|\bfinal|\bft\b|finish|full time/i.test(g.statusText || "")) return false;
+  return true;
+}
+// Provisional points for a live game: leader gets a win, trailing team a loss.
+function liveDeltas(g) {
+  const h = g.homeCompetitor, a = g.awayCompetitor;
+  const hs = Number(h.score), as = Number(a.score);
+  const winPts = g._sport === 1 ? 3 : 2;
+  const r = {};
+  if (hs > as)      { r[h.id] = {p:1,w:1,l:0,d:0,pts:winPts}; r[a.id] = {p:1,w:0,l:1,d:0,pts:0}; }
+  else if (as > hs) { r[a.id] = {p:1,w:1,l:0,d:0,pts:winPts}; r[h.id] = {p:1,w:0,l:1,d:0,pts:0}; }
+  else if (g._sport === 1) { r[h.id] = {p:1,w:0,l:0,d:1,pts:1}; r[a.id] = {p:1,w:0,l:0,d:1,pts:1}; }
+  else { r[h.id] = {p:1,w:0,l:0,d:0,pts:0}; r[a.id] = {p:1,w:0,l:0,d:0,pts:0}; }
+  return r;
+}
+
 // ----- Logos (addresses not yet verified: a failed image is removed) -----
 function logo(c) {
   return '<img src="https://imagecache.365scores.com/image/upload/f_png,w_44,h_44,c_limit/v' +
@@ -196,7 +223,6 @@ function formHtml(v) {
     .join(" ");
 }
 
-// Fetch with a 15-second timeout
 function getJson(url) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 15000);
@@ -206,6 +232,7 @@ function getJson(url) {
 }
 
 let ALL = [];
+let LIVE_GAMES = [];
 let COMPS = {};
 let CUR = null;
 let timer = null;
@@ -238,6 +265,7 @@ function loadGames() {
     all.sort((a, b) => a.startTime.localeCompare(b.startTime));
     ALL = all;
     ALL.forEach((g, i) => { g._i = i; });
+    LIVE_GAMES = ALL.filter(g => gameVisible(g) && isLive(g));
 
     COMPS = {};
     ALL.forEach(g => {
@@ -266,12 +294,14 @@ function render() {
       if (prev && prev.competitionId !== g.competitionId) html += '<div class="gap"></div>';
       prev = g;
       const h = g.homeCompetitor, a = g.awayCompetitor;
-      const played = new Date(g.startTime) < now && h.score != null && a.score != null;
-      const mid = played ? h.score + " : " + a.score : g.startTime.slice(11, 16);
+      const live = isLive(g);
+      const played = !live && new Date(g.startTime) < now && hasScore(g);
+      const mid = hasScore(g) && (live || played) ? h.score + " : " + a.score : g.startTime.slice(11, 16);
       const hi = isFavTeam(h.name, g._sport) || isFavTeam(a.name, g._sport);
       const cls = (g._sport === 1 ? "fb" : "bk") + (hi ? " hi" : " lo");
       html += '<div class="game ' + cls + '" onclick="openGame(' + g._i + ')">' +
-        '<div class="comp">' + compLogo(g.competitionId) + '<span>' + esc(g.competitionDisplayName) + '</span></div>' +
+        '<div class="comp">' + compLogo(g.competitionId) + '<span>' + esc(g.competitionDisplayName) + '</span>' +
+          (live ? '<span class="livetag">● LIVE</span>' : '') + '</div>' +
         '<div class="match">' +
           '<div class="team home">' + esc(h.name) + logo(h) + '</div>' +
           '<div class="mid">' + esc(mid) + '</div>' +
@@ -315,24 +345,73 @@ function closeSettings() { $("settings").style.display = "none"; }
 function setTeam(id, on) { SETTINGS.team[id] = on; saveSettings(); render(); }
 function setComp(id, v) { SETTINGS.comp[id] = v; saveSettings(); render(); }
 
-// ---------- Standings ----------
+// ---------- Standings (with live adjustment and positions) ----------
 
-function standingsHtml(d) {
+function getRaw(row, key, i) {
+  if (row[key] != null) return row[key];
+  if (row.stats && row.stats[key] != null) return row.stats[key];
+  if (row.values && row.values[i] != null) return row.values[i];
+  return "";
+}
+function num(v) { const x = parseFloat(String(v)); return isNaN(x) ? 0 : x; }
+function fmt(v) {
+  if (Array.isArray(v)) return v.map(x => x && typeof x === "object" ? (x.result || "") : x).join(" ");
+  if (v && typeof v === "object") return v.result || v.name || "";
+  return v == null ? "" : v;
+}
+
+function standingsHtml(d, cid) {
+  // Sum the provisional adjustments of live games in this competition
+  const acc = {}, liveIds = {};
+  LIVE_GAMES.filter(g => g.competitionId === cid).forEach(g => {
+    const dl = liveDeltas(g);
+    Object.keys(dl).forEach(id => {
+      liveIds[id] = true;
+      const o = acc[id] || { p: 0, w: 0, l: 0, d: 0, pts: 0 };
+      const x = dl[id];
+      o.p += x.p; o.w += x.w; o.l += x.l; o.d += x.d; o.pts += x.pts;
+      acc[id] = o;
+    });
+  });
+
   let html = "";
   (d.standings || []).forEach(st => {
     const headers = (st.headers || []).filter(h => h.key !== "nextMatch");
-    html += "<h2>" + esc(st.displayName) + "</h2><table><tr><th>Team</th>" +
-      headers.map(h => "<th>" + esc(h.name) + "</th>").join("") + "</tr>";
-    (st.rows || []).forEach(row => {
+    const K = { p: "gamePlayed", w: "gamesWon", d: "gamesEven", l: "gamesLost", pts: "points" };
+    const has = k => headers.some(h => h.key === K[k]);
+
+    let rows = (st.rows || []).map((row, i) => {
       const c = row.competitor || {};
-      const cells = headers.map((h, i) => {
-        let v = row[h.key] != null ? row[h.key] : (row.stats ? row.stats[h.key] : (row.values ? row.values[i] : ""));
-        if (h.key === "recentForm") return "<td>" + formHtml(v) + "</td>";
-        if (Array.isArray(v)) v = v.map(x => x && typeof x === "object" ? x.result : x).join(" ");
-        else if (v && typeof v === "object") v = v.result || v.name || "";
-        return "<td>" + esc(v) + "</td>";
+      const vals = {};
+      headers.forEach((h, j) => { vals[h.key] = getRaw(row, h.key, j); });
+      const o = acc[c.id];
+      if (o) {
+        if (has("p"))   vals[K.p]   = num(vals[K.p]) + o.p;
+        if (has("w"))   vals[K.w]   = num(vals[K.w]) + o.w;
+        if (has("l"))   vals[K.l]   = num(vals[K.l]) + o.l;
+        if (has("d"))   vals[K.d]   = num(vals[K.d]) + o.d;
+        if (has("pts")) vals[K.pts] = num(vals[K.pts]) + o.pts;
+      }
+      return { c, vals, adjusted: !!o, live: !!liveIds[c.id], origIndex: i };
+    });
+
+    if (rows.some(r => r.adjusted) && has("pts")) {
+      rows.sort((a, b) =>
+        num(b.vals[K.pts]) - num(a.vals[K.pts]) ||
+        num(b.vals[K.w]) - num(a.vals[K.w]) ||
+        a.origIndex - b.origIndex);
+    }
+
+    html += "<h2>" + esc(st.displayName) + "</h2><table><tr><th>#</th><th>Team</th>" +
+      headers.map(h => "<th>" + esc(h.name) + "</th>").join("") + "</tr>";
+    rows.forEach((r, idx) => {
+      const cells = headers.map(h => {
+        if (h.key === "recentForm") return "<td>" + formHtml(r.vals[h.key]) + "</td>";
+        return "<td>" + esc(fmt(r.vals[h.key])) + "</td>";
       }).join("");
-      html += '<tr><td class="tb">' + (c.id ? logo(c) : "") + esc(c.name || "") + "</td>" + cells + "</tr>";
+      html += "<tr><td>" + (idx + 1) + "</td>" +
+        '<td class="tb">' + (r.c.id ? logo(r.c) : "") + esc(r.c.name || "") + (r.live ? '<span class="live"></span>' : "") + "</td>" +
+        cells + "</tr>";
     });
     html += "</table>";
   });
@@ -401,6 +480,14 @@ function loadLineup() {
   }).catch(() => { $("lineup").innerHTML = "<p class='note'>Could not load players.</p>"; });
 }
 
+function loadTable() {
+  const g = CUR;
+  if (!g) return Promise.resolve();
+  return getJson(API + "standings/?" + Q + "&competitions=" + g.competitionId + "&withSeasons=true")
+    .then(d => { if (CUR === g) $("table").innerHTML = standingsHtml(d, g.competitionId); })
+    .catch(() => { if (CUR === g) $("table").innerHTML = "<p class='note'>Could not load the table.</p>"; });
+}
+
 // ---------- Player stats for the game's competition ----------
 
 const STATS = {};
@@ -448,11 +535,9 @@ function openGame(i) {
     '<div id="lineup">Loading...</div>' +
     '<h2>Table: ' + esc(CUR.competitionDisplayName) + '</h2>' +
     '<div id="table">Loading...</div>';
-  getJson(API + "standings/?" + Q + "&competitions=" + CUR.competitionId + "&withSeasons=true")
-    .then(d => { $("table").innerHTML = standingsHtml(d); })
-    .catch(() => { $("table").innerHTML = "<p class='note'>Could not load the table.</p>"; });
   loadLineup();
-  timer = setInterval(loadLineup, 30000);
+  loadTable();
+  timer = setInterval(() => { loadLineup(); loadTable(); }, 30000);
 }
 
 function closePanel() {
@@ -462,7 +547,7 @@ function closePanel() {
 }
 
 loadGames().catch(e => setStatus("Error: " + e.message));
-setInterval(() => { loadGames().catch(() => {}); }, 120000);
+setInterval(() => { loadGames().catch(() => {}); }, 60000);
 </script>
 </body>
 </html>
