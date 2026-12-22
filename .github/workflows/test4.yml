@@ -1,0 +1,48 @@
+name: test4
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          cat > t.py << 'EOF'
+          import json, urllib.request, datetime
+          Q = "appTypeId=5&langId=1&timezoneName=Asia/Jerusalem&userCountryId=-1"
+          def get(u):
+              with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
+                  return json.load(r)
+          today = datetime.date.today()
+          gid = None
+          for k in range(-7, 1):
+              d = (today + datetime.timedelta(days=k)).strftime("%d/%m/%Y")
+              games = get(f"https://webws.365scores.com/web/games/allscores/?{Q}&sports=1&startDate={d}&endDate={d}").get("games", [])
+              for g in games:
+                  if g.get("homeCompetitor", {}).get("score") is not None:
+                      gid = g["id"]
+                      break
+              if gid:
+                  break
+          print("GAME", gid)
+          game = get(f"https://webws.365scores.com/web/game/?{Q}&gameId={gid}").get("game", {})
+          print("GAME KEYS", list(game.keys()))
+          mem = game.get("members", [])
+          print("MEMBERS", len(mem))
+          if mem:
+              print("MEMBER0", json.dumps(mem[0])[:600])
+          aid = (mem[0].get("athlete", {}) or {}).get("id") or (mem[0].get("id") if mem else None)
+          cid = game.get("competitionId")
+          print("ATHLETE", aid, "COMP", cid)
+          cands = [
+              f"https://webws.365scores.com/web/athletes/?{Q}&athleteId={aid}&withSeasons=true",
+              f"https://webws.365scores.com/web/athlete/?{Q}&athleteId={aid}",
+              f"https://webws.365scores.com/web/athlete/stats/?{Q}&athleteId={aid}&competitionId={cid}",
+              f"https://webws.365scores.com/web/athletes/stats/?{Q}&athleteId={aid}&competitionId={cid}",
+              f"https://webws.365scores.com/web/stats/athlete/?{Q}&athleteId={aid}&competitionId={cid}",
+          ]
+          for u in cands:
+              try:
+                  print("OK", u.split("/web/")[1].split("?")[0], json.dumps(get(u))[:400])
+              except Exception as e:
+                  print("FAILED", u.split("/web/")[1].split("?")[0], e)
+          EOF
+          python3 t.py
