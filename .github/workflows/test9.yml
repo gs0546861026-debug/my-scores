@@ -1,0 +1,37 @@
+name: test9
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          cat > t.py << 'EOF'
+          import json, urllib.request
+          API = "https://webws.365scores.com/web/"
+          Q = "appTypeId=5&langId=1&timezoneName=Asia/Jerusalem&userCountryId=-1"
+          def raw(u):
+              return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30).read().decode("utf-8", "replace")
+          for gid, label in [(4739257, "SOCCER"), (4798504, "BASKETBALL")]:
+              print("==", label, gid)
+              gm = json.loads(raw(f"{API}game/?{Q}&gameId={gid}")).get("game", {})
+              print("LINE TYPES", gm.get("lineTypesIds"), "HAS LINEUPS", gm.get("hasLineups"), "HAS FIELD POS", gm.get("hasFieldPositions"))
+              print("WIDGETS", [w.get("name") or w.get("type") or list(w.keys())[:4] for w in gm.get("widgets", [])][:20])
+              print("TOP PERFORMERS", json.dumps(gm.get("topPerformers"))[:700])
+              print("EVENTS COUNT", len(gm.get("events", [])))
+              cands = [
+                  f"{API}lineups/?{Q}&gameId={gid}",
+                  f"{API}game/lineups/?{Q}&gameId={gid}",
+                  f"{API}games/lineups/?{Q}&games={gid}",
+                  f"{API}game/topPerformers/?{Q}&gameId={gid}",
+                  f"{API}athletes/stats/?{Q}&gameId={gid}",
+              ]
+              for u in cands:
+                  nm = u.split("/web/")[1].split("?")[0]
+                  try:
+                      t = raw(u)
+                      print("OK", nm, "LENGTH", len(t))
+                      print("   ", t[:300])
+                  except Exception as e:
+                      print("FAILED", nm, e)
+          EOF
+          python3 t.py
