@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>My Scores</title>
+<title>Scores</title>
 <style>
 body{font-family:system-ui,sans-serif;margin:0;background:#111;color:#eee}
-header{padding:12px 16px;background:#b00;position:sticky;top:0;z-index:5}
-h1{font-size:18px;margin:0;text-align:center}
 h2{font-size:15px;margin:18px 16px 6px;color:#f88}
+h3{font-size:13px;margin:14px 16px 4px;color:#bbb}
+#status{font-size:12px;color:#999;padding:8px 16px}
 .game{padding:10px 16px;border-bottom:1px solid #222;font-size:14px;cursor:pointer}
 .fav{background:#2a1212}
 .comp{font-size:11px;color:#999;text-align:center;margin-bottom:4px}
@@ -16,26 +16,30 @@ h2{font-size:15px;margin:18px 16px 6px;color:#f88}
 .team{display:flex;align-items:center;gap:6px}
 .home{justify-content:flex-end;text-align:right}
 .away{justify-content:flex-start}
-.team img{width:22px;height:22px}
+.team img,.player img,.pn img,.team-head img{width:20px;height:20px;flex:none}
 .mid{font-weight:bold;text-align:center;min-width:52px}
 table{width:calc(100% - 32px);margin:0 16px 10px;border-collapse:collapse;font-size:12px}
 th,td{padding:5px 3px;text-align:center;border-bottom:1px solid #222}
 td:first-child,th:first-child{text-align:left}
+.pn{text-align:left;white-space:nowrap}
+.pn img{vertical-align:middle;margin-right:4px}
 .W{color:#3c3;font-weight:bold}
 .L{color:#e33;font-weight:bold}
 .D{color:#aaa;font-weight:bold}
-#status{font-size:12px;color:#999;padding:8px 16px}
 #panel{display:none;position:fixed;inset:0;background:#111;overflow:auto;z-index:9}
-#panel header{display:flex;align-items:center;gap:8px}
+#panel header{position:sticky;top:0;background:#b00;padding:12px 16px;display:flex;align-items:center;gap:8px;z-index:5}
+#panel h1{font-size:16px;margin:0}
 #panel button.back{background:none;border:0;color:#fff;font-size:20px;padding:0 4px}
-button.load{margin:0 16px;padding:8px 12px;background:#333;color:#eee;border:1px solid #555;border-radius:6px}
-.player{padding:10px 16px;border-bottom:1px solid #222;font-size:14px;cursor:pointer}
-.pstats{padding:0 0 12px}
+.team-head{display:flex;align-items:center;gap:6px;margin:16px 16px 0;font-weight:bold;font-size:14px}
+.player{padding:9px 16px;border-bottom:1px solid #222;font-size:14px;cursor:pointer;display:flex;align-items:center;gap:6px}
+.num{color:#999;min-width:24px;display:inline-block}
+.card{margin:12px 16px;padding:12px;background:#1b1b1b;border:1px solid #333;border-radius:8px;font-size:13px}
+.card table{margin:8px 0 0;width:100%}
+.card button{margin-top:8px;background:#333;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 10px}
 .note{padding:0 16px;font-size:12px;color:#999}
 </style>
 </head>
 <body>
-<header><h1>My Scores</h1></header>
 <div id="status">Loading...</div>
 <div id="games"></div>
 
@@ -64,11 +68,11 @@ const CONFIG = {
 
 const API = "https://webws.365scores.com/web/";
 const Q = "appTypeId=5&langId=1&timezoneName=Asia/Jerusalem&userCountryId=-1";
+const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, "0");
 const ddmmyyyy = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
-// Is this team one of mine, in this sport?
 const isFav = (name, sport) => {
   const n = name || "";
   if (CONFIG.exclude.test(n)) return false;
@@ -105,10 +109,11 @@ async function getJson(url) {
 }
 
 let G = [];
+let CUR = null;
+let timer = null;
 
 async function loadGames() {
   const today = new Date();
-  // One request per day and sport, so the feed's range limit doesn't cut the window
   const reqs = [];
   for (let k = -CONFIG.daysBack; k <= CONFIG.daysForward; k++) {
     const d = new Date(today);
@@ -121,7 +126,6 @@ async function loadGames() {
     getJson(r.url).then(j => (j.games || []).map(g => ({ ...g, _sport: r.sport }))).catch(() => [])
   ));
 
-  // Remove duplicates, keep only my games
   const seen = new Map();
   results.flat().forEach(g => { if (!seen.has(g.id)) seen.set(g.id, g); });
   G = [...seen.values()].filter(isWanted);
@@ -149,13 +153,12 @@ async function loadGames() {
         </div></div>`;
     }
   }
-  document.getElementById("games").innerHTML = html || "<p style='padding:16px'>No games in this window.</p>";
+  $("games").innerHTML = html || "<p style='padding:16px'>No games in this window.</p>";
 }
 
 function standingsHtml(d) {
   let html = "";
   for (const st of d.standings || []) {
-    // "nextMatch" holds match objects the page can't show as text, so it is hidden
     const headers = (st.headers || []).filter(h => h.key !== "nextMatch");
     html += `<h2>${esc(st.displayName)}</h2><table><tr><th>Team</th>${headers.map(h => `<th>${esc(h.name)}</th>`).join("")}</tr>`;
     for (const row of st.rows || []) {
@@ -171,60 +174,87 @@ function standingsHtml(d) {
     }
     html += "</table>";
   }
-  return html || "<p style='padding:16px'>No table for this competition.</p>";
+  return html || "<p class='note'>No table for this competition.</p>";
 }
 
-async function openGame(i) {
-  const g = G[i];
-  document.getElementById("panel").style.display = "block";
-  document.getElementById("ptitle").textContent = g.homeCompetitor.name + " - " + g.awayCompetitor.name;
-  let html = `<h2>Table: ${esc(g.competitionDisplayName)}</h2>`;
-  try {
-    const d = await getJson(`${API}standings/?${Q}&competitions=${g.competitionId}&withSeasons=true`);
-    html += standingsHtml(d);
-  } catch (e) {
-    html += "<p style='padding:0 16px'>Could not load the table.</p>";
+// ---------- Players, lineups, basketball stats ----------
+
+const isStarter = m => m.isStarter === true || m.starter === true || m.lineupStatus === 1 || m.lineType === 1;
+const hasFlag = m => ["isStarter", "starter", "lineupStatus", "lineType"].some(k => k in m);
+
+function playerRows(list, team) {
+  if (!list.length) return "<p class='note'>None.</p>";
+  return list.map(m => `<div class="player" data-id="${esc(m.athleteId)}" data-name="${esc(m.name)}" onclick="showPlayer(this)">
+      ${logo(team)}<span class="num">${esc(m.jerseyNumber ?? "")}</span>${esc(m.name || "?")}</div>`).join("");
+}
+
+function soccerBlock(list, team) {
+  if (!list.length) return "<p class='note'>No players.</p>";
+  if (!list.some(hasFlag)) {
+    return `<p class="note">Starting lineup not in the feed yet. Showing the squad. Fields: ${esc(Object.keys(list[0]).join(", "))}</p>` + playerRows(list, team);
   }
-  html += `<h2>Players</h2>
-    <button class="load" onclick="loadPlayers(${g.id}, ${g.competitionId})">Load players</button>
-    <div id="plist"></div>
-    <div id="pstats"></div>`;
-  document.getElementById("pbody").innerHTML = html;
+  return `<h3>Starting lineup</h3>${playerRows(list.filter(isStarter), team)}
+          <h3>Substitutes</h3>${playerRows(list.filter(m => !isStarter(m)), team)}`;
 }
 
-async function loadPlayers(gameId, competitionId) {
-  const out = document.getElementById("plist");
-  document.getElementById("pstats").innerHTML = "";
-  out.innerHTML = "<p style='padding:8px 16px'>Loading...</p>";
+// Basketball stat names. Each stat is matched by name, lowercase.
+const BK = {
+  "MIN": ["minutes", "min", "minutesplayed"],
+  "PTS": ["points", "pts"],
+  "REB": ["rebounds", "reb", "totalrebounds", "rebs"],
+  "AST": ["assists", "ast"],
+  "FG%": ["fieldgoalspercentage", "fieldgoalpercentage", "fgpercentage", "fg%"],
+  "FT%": ["freethrowspercentage", "freethrowpercentage", "ftpercentage", "ft%"]
+};
+function bStat(m, keys) {
+  for (const s of m.stats || []) {
+    const n = String(s.name ?? s.shortName ?? s.typeId ?? "").toLowerCase();
+    if (keys.includes(n)) return s.value ?? "-";
+  }
+  return "-";
+}
+function basketBlock(list, team) {
+  if (!list.length) return "<p class='note'>No players.</p>";
+  const rows = list.map(m => `<tr><td class="pn">${logo(team)}${esc(m.name || "?")}</td>
+    ${Object.keys(BK).map(k => `<td>${esc(bStat(m, BK[k]))}</td>`).join("")}</tr>`).join("");
+  const hasStats = list.some(m => m.stats?.length);
+  const note = hasStats ? "" :
+    `<p class="note">Stats not in the feed for this game yet. Fields: ${esc(Object.keys(list[0]).join(", "))}</p>`;
+  return `<table><tr><th>Player</th>${Object.keys(BK).map(k => `<th>${k}</th>`).join("")}</tr>${rows}</table>${note}`;
+}
+
+async function loadLineup() {
+  const g = CUR;
+  if (!g) return;
   try {
-    const d = await getJson(`${API}game/?${Q}&gameId=${gameId}`);
-    const members = (d.game || {}).members || [];
-    if (!members.length) {
-      out.innerHTML = "<p style='padding:8px 16px'>No players in this game.</p>";
-      return;
+    const gm = (await getJson(`${API}game/?${Q}&gameId=${g.id}`)).game || {};
+    const members = gm.members || [];
+    if (!members.length) { $("lineup").innerHTML = "<p class='note'>No players in this game yet.</p>"; return; }
+    let html = "";
+    for (const t of [gm.homeCompetitor, gm.awayCompetitor].filter(Boolean)) {
+      const list = members.filter(m => String(m.competitorId) === String(t.id));
+      html += `<div class="team-head">${logo(t)}<span>${esc(t.name)}</span></div>`;
+      html += g._sport === 1 ? soccerBlock(list, t) : basketBlock(list, t);
     }
-    out.innerHTML = members.map(m => {
-      const name = m.name || "?";
-      return `<div class="player" data-id="${esc(m.athleteId)}" data-name="${esc(name)}" onclick="showPlayer(this, ${competitionId})">${esc(name)}</div>`;
-    }).join("");
+    $("lineup").innerHTML = html;
   } catch (e) {
-    out.innerHTML = "<p style='padding:8px 16px'>Could not load players.</p>";
+    $("lineup").innerHTML = "<p class='note'>Could not load players.</p>";
   }
 }
 
-// Stat tables for a competition, cached so each competition loads once
+// ---------- Player stats for the game's competition ----------
+
 const STATS = {};
 async function compStats(cid) {
-  if (!STATS[cid]) {
-    STATS[cid] = await getJson(`${API}stats/?${Q}&competitions=${cid}&competitors=&withSeasons=true`);
-  }
+  if (!STATS[cid]) STATS[cid] = await getJson(`${API}stats/?${Q}&competitions=${cid}&competitors=&withSeasons=true`);
   return STATS[cid];
 }
 
-async function showPlayer(el, cid) {
-  const id = el.dataset.id, name = el.dataset.name;
-  const out = document.getElementById("pstats");
-  out.innerHTML = `<h2>${esc(name)}: this competition</h2><p class="note">Loading...</p>`;
+async function showPlayer(el) {
+  const id = el.dataset.id, name = el.dataset.name, cid = CUR.competitionId;
+  const out = $("pstats");
+  out.innerHTML = `<div class="card"><b>${esc(name)}</b><p class="note">Loading...</p></div>`;
+  out.scrollIntoView({ behavior: "smooth", block: "start" });
   try {
     const d = await compStats(cid);
     const tables = d.stats?.athletesStats?.tables || [];
@@ -232,31 +262,53 @@ async function showPlayer(el, cid) {
     for (const t of tables) {
       for (const row of t.rows || []) {
         if (String(row.entity?.id) === String(id)) {
-          for (const s of row.stats || []) {
-            rows += `<tr><td>${esc(t.name)}</td><td>${esc(s.value ?? "")}</td></tr>`;
-          }
+          for (const s of row.stats || []) rows += `<tr><td>${esc(t.name)}</td><td>${esc(s.value ?? "")}</td></tr>`;
         }
       }
     }
-    out.innerHTML = `<h2>${esc(name)}: this competition</h2>` +
-      (rows
-        ? `<table><tr><th>Stat</th><th>Value</th></tr>${rows}</table>`
-        : `<p class="note">Not in the top 20 of any stat table for this competition.</p>`);
+    out.innerHTML = `<div class="card"><b>${esc(name)}</b> - ${esc(CUR.competitionDisplayName)}
+      ${rows ? `<table><tr><th>Stat</th><th>Value</th></tr>${rows}</table>`
+             : `<p class="note">Not in the top 20 of any stat table for this competition.</p>`}
+      <button onclick="$('pstats').innerHTML=''">Close</button></div>`;
   } catch (e) {
-    out.innerHTML = `<h2>${esc(name)}</h2><p class="note">Could not load stats.</p>`;
+    out.innerHTML = `<div class="card"><b>${esc(name)}</b><p class="note">Could not load stats.</p></div>`;
   }
 }
 
+// ---------- Panel ----------
+
+async function openGame(i) {
+  CUR = G[i];
+  clearInterval(timer);
+  $("panel").style.display = "block";
+  $("panel").scrollTop = 0;
+  $("ptitle").textContent = CUR.homeCompetitor.name + " - " + CUR.awayCompetitor.name;
+  let html = `<div id="pstats"></div>
+    <h2>${CUR._sport === 1 ? "Lineups" : "Player stats"}</h2>
+    <div id="lineup">Loading...</div>
+    <h2>Table: ${esc(CUR.competitionDisplayName)}</h2>`;
+  try {
+    html += standingsHtml(await getJson(`${API}standings/?${Q}&competitions=${CUR.competitionId}&withSeasons=true`));
+  } catch (e) {
+    html += "<p class='note'>Could not load the table.</p>";
+  }
+  $("pbody").innerHTML = html;
+  await loadLineup();
+  timer = setInterval(loadLineup, 30000);
+}
+
 function closePanel() {
-  document.getElementById("panel").style.display = "none";
+  clearInterval(timer);
+  CUR = null;
+  $("panel").style.display = "none";
 }
 
 async function refresh() {
   try {
     await loadGames();
-    document.getElementById("status").textContent = "Updated " + new Date().toLocaleTimeString();
+    $("status").textContent = "Updated " + new Date().toLocaleTimeString();
   } catch (e) {
-    document.getElementById("status").textContent = "Error: " + e.message;
+    $("status").textContent = "Error: " + e.message;
   }
 }
 refresh();
