@@ -170,4 +170,669 @@ const ZONES = {
 };
 
 const TEAM_EXCLUDE = /\(W\)|\bW\b|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve|Inter Miami|Blue|NCAA|G League/i;
-const COMP_EXCLUDE = /FIBA|Eurocup|NCAA|
+const COMP_EXCLUDE = /FIBA|Eurocup|NCAA|G League|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve/i;
+
+const DAYS_BACK = 7, DAYS_FORWARD = 7;
+const LIVE_MINUTES = 180;
+const LIVE_ADJUST = false;
+
+// Season range for "Full season" (guesses: change if wrong). 1 = football, 2 = basketball.
+const SEASON_START = {1: "2026-08-01", 2: "2026-09-25"};
+const SEASON_END   = {1: "2027-06-30", 2: "2027-06-30"};
+// How many days to search back and forward for "last 5 / next 5"
+const LOOKBACK_DAYS = 120;
+// ==========================
+
+const API = "https://webws.365scores.com/web/";
+const Q = "appTypeId=5&langId=1&timezoneName=Asia/Jerusalem&userCountryId=-1";
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, "0");
+const ddmmyyyy = d => pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.getFullYear();
+const isoDay = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+// ----- Saved settings (on this phone) -----
+function loadSettings() {
+  try { return JSON.parse(localStorage.getItem("myScoresV2")) || {}; } catch (e) { return {}; }
+}
+let SETTINGS = loadSettings();
+SETTINGS.comp = SETTINGS.comp || {};
+SETTINGS.team = SETTINGS.team || {};
+function saveSettings() {
+  try { localStorage.setItem("myScoresV2", JSON.stringify(SETTINGS)); } catch (e) {}
+}
+
+// ----- Matching -----
+const teamOn = id => SETTINGS.team[id] !== false;
+function isFavTeam(name, sport) {
+  return TEAMS.some(t => teamOn(t.id) && t.s.indexOf(sport) >= 0 && t.n.test(name || ""));
+}
+function compDefault(g) {
+  if (COMP_IDS.indexOf(g.competitionId) >= 0) return true;
+  return COMP_RULES.some(r => r.re.test(g.competitionDisplayName || "") && (!r.s || r.s.indexOf(g._sport) >= 0));
+}
+function gameVisible(g) {
+  const h = g.homeCompetitor.name, a = g.awayCompetitor.name;
+  if (COMP_EXCLUDE.test(g.competitionDisplayName || "")) return false;
+  if (TEAM_EXCLUDE.test(h) || TEAM_EXCLUDE.test(a)) return false;
+  const mode = SETTINGS.comp[g.competitionId] || "auto";
+  if (mode === "hide") return false;
+  if (mode === "show") return true;
+  if (compDefault(g)) return true;
+  return isFavTeam(h, g._sport) || isFavTeam(a, g._sport);
+}
+function compColor(g) {
+  const name = g.competitionDisplayName || "";
+  const hit = COMP_COLORS.find(c => (c.ids && c.ids.indexOf(g.competitionId) >= 0) || (c.re && c.re.test(name)));
+  return hit ? { bg: hit.bg, fg: hit.fg } : { bg: "#b00", fg: "#fff" };
+}
+
+// ----- Live games -----
+function hasScore(g) { return g.homeCompetitor.score != null && g.awayCompetitor.score != null; }
+function isLive(g) {
+  const start = new Date(g.startTime).getTime(), now = Date.now();
+  if (now < start || now > start + LIVE_MINUTES * 60000) return false;
+  if (!hasScore(g) || g.justEnded) return false;
+  if (/\bend|\bfinal|\bft\b|finish|full time/i.test(g.statusText || "")) return false;
+  return true;
+}
+const isPast = g => new Date(g.startTime) <= new Date();
+function liveDeltas(g) {
+  const h = g.homeCompetitor, a = g.awayCompetitor;
+  const hs = Number(h.score), as = Number(a.score);
+  const winPts = g._sport === 1 ? 3 : 2;
+  const r = {};
+  if (hs > as)      { r[h.id] = {p:1,w:1,l:0,d:0,pts:winPts}; r[a.id] = {p:1,w:0,l:1,d:0,pts:0}; }
+  else if (as > hs) { r[a.id] = {p:1,w:1,l:0,d:0,pts:winPts}; r[h.id] = {p:1,w:0,l:1,d:0,pts:0}; }
+  else if (g._sport === 1) { r[h.id] = {p:1,w:0,l:0,d:1,pts:1}; r[a.id] = {p:1,w:0,l:0,d:1,pts:1}; }
+  else { r[h.id] = {p:1,w:0,l:0,d:0,pts:0}; r[a.id] = {p:1,w:0,l:0,d:0,pts:0}; }
+  return r;
+}
+function liveResults(g) {
+  const h = g.homeCompetitor, a = g.awayCompetitor;
+  const hs = Number(h.score), as = Number(a.score);
+  const text = h.score + "-" + a.score;
+  const hc = hs > as ? "win" : hs < as ? "loss" : "draw";
+  const ac = as > hs ? "win" : as < hs ? "loss" : "draw";
+  const r = {};
+  r[h.id] = { text, cls: hc };
+  r[a.id] = { text, cls: ac };
+  return r;
+}
+function liveInfo(g) {
+  const s = ((g.statusText || "") + " " + (g.shortStatusText || "")).trim();
+  if (/half|\bHT\b/i.test(s)) return "Halftime";
+  if (g._sport === 2) {
+    const ot = s.match(/OT\s*(\d)|(\d)\s*OT|(\d)(?:st|nd|rd|th)?\s*Overtime/i);
+    if (ot) { const n = ot[1] || ot[2] || ot[3]; return n ? "OT" + n : "Overtime"; }
+    if (/overtime|extra/i.test(s)) return "Overtime";
+    const q = s.match(/Q\s*([1-4])|([1-4])(?:st|nd|rd|th)\s*Q|([1-4])(?:st|nd|rd|th)\s*Quarter/i);
+    const qn = q ? (q[1] || q[2] || q[3]) : null;
+    const clock = g.gameTimeDisplay || "";
+    if (qn) return "Q" + qn + (clock ? " " + clock : "");
+    return clock || s || "LIVE";
+  }
+  if (g.gameTimeDisplay) return g.gameTimeDisplay;
+  if (g.gameTime != null && g.gameTime !== "") return g.gameTime + "'";
+  const m = Math.max(0, Math.floor((Date.now() - new Date(g.startTime).getTime()) / 60000));
+  return m + "'";
+}
+
+// ----- Logos (addresses not yet verified: a failed image is removed) -----
+function logo(c) {
+  return '<img src="https://imagecache.365scores.com/image/upload/f_png,w_44,h_44,c_limit/v' +
+    (c.imageVersion || 1) + '/Competitors/' + c.id + '" onerror="this.remove()" alt="">';
+}
+function compLogo(id) {
+  return '<img src="https://imagecache.365scores.com/image/upload/f_png,w_44,h_44,c_limit/v1/Competitions/' +
+    id + '" onerror="this.remove()" alt="">';
+}
+
+function formCode(x) {
+  const s = String(x == null ? "" : x).toUpperCase();
+  if (s === "W" || s === "1") return "W";
+  if (s === "L" || s === "0") return "L";
+  if (s === "D" || s === "2" || s === "X") return "D";
+  return "";
+}
+function formHtml(v) {
+  const parts = Array.isArray(v) ? v : String(v == null ? "" : v).split(/[\s,]+/);
+  return parts
+    .map(x => formCode(x && typeof x === "object" ? (x.result || x.status || x.value) : x))
+    .filter(Boolean)
+    .map(c => '<span class="' + c + '">' + c + '</span>')
+    .join(" ");
+}
+
+function getJson(url) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 15000);
+  return fetch(url, { signal: ctrl.signal })
+    .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .finally(() => clearTimeout(t));
+}
+
+let ALL = [];
+let LIVE_GAMES = [];
+let COMPS = {};
+let CUR = null;
+let timer = null;
+let SHOW_PAST = false;
+
+function loadGames() {
+  setStatus("Loading games...");
+  const today = new Date();
+  const reqs = [];
+  for (let k = -DAYS_BACK; k <= DAYS_FORWARD; k++) {
+    const d = new Date(today);
+    d.setDate(today.getDate() + k);
+    [1, 2].forEach(sport => reqs.push({
+      sport,
+      url: API + "games/allscores/?" + Q + "&sports=" + sport + "&startDate=" + ddmmyyyy(d) + "&endDate=" + ddmmyyyy(d)
+    }));
+  }
+  return Promise.all(reqs.map(r =>
+    getJson(r.url)
+      .then(j => (j.games || []).map(g => { g._sport = r.sport; return g; }))
+      .catch(() => null)
+  )).then(results => {
+    const seen = {};
+    const all = [];
+    let failed = 0;
+    results.forEach(list => {
+      if (list === null) { failed++; return; }
+      list.forEach(g => { if (!seen[g.id]) { seen[g.id] = true; all.push(g); } });
+    });
+    all.sort((a, b) => a.startTime.localeCompare(b.startTime));
+    ALL = all;
+    ALL.forEach((g, i) => { g._i = i; });
+    LIVE_GAMES = ALL.filter(g => gameVisible(g) && isLive(g));
+
+    COMPS = {};
+    ALL.forEach(g => {
+      const name = g.competitionDisplayName || "";
+      if (!COMP_EXCLUDE.test(name)) COMPS[g.competitionId] = { name, sport: g._sport };
+    });
+
+    render();
+    setStatus("Updated " + new Date().toLocaleTimeString() + (failed ? " (" + failed + " requests failed)" : ""));
+  });
+}
+
+function render() {
+  const now = new Date();
+  const today = isoDay(now);
+  const list = ALL.filter(g => gameVisible(g) && (SHOW_PAST || g.startTime.slice(0, 10) >= today));
+  const byDay = {};
+  list.forEach(g => { const k = g.startTime.slice(0, 10); (byDay[k] = byDay[k] || []).push(g); });
+
+  let html = "";
+  Object.keys(byDay).forEach(day => {
+    const d = new Date(day + "T12:00:00");
+    html += "<h2>" + d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" }) + "</h2>";
+    let prev = null;
+    byDay[day].forEach(g => {
+      if (prev && prev.competitionId !== g.competitionId) html += '<div class="gap"></div>';
+      prev = g;
+      const h = g.homeCompetitor, a = g.awayCompetitor;
+      const live = isLive(g);
+      const played = !live && new Date(g.startTime) < now && hasScore(g);
+      const mid = hasScore(g) && (live || played) ? h.score + " : " + a.score : g.startTime.slice(11, 16);
+      const hi = isFavTeam(h.name, g._sport) || isFavTeam(a.name, g._sport);
+      const cls = (g._sport === 1 ? "fb" : "bk") + (hi ? " hi" : " lo");
+      html += '<div class="game ' + cls + '" onclick="openGame(' + g._i + ')">' +
+        '<div class="comp">' + compLogo(g.competitionId) + '<span>' + esc(g.competitionDisplayName) + '</span>' +
+          (live ? '<span class="livetag">LIVE · ' + esc(liveInfo(g)) + '</span>' : '') + '</div>' +
+        '<div class="match">' +
+          '<div class="team home tlink" data-i="' + g._i + '" data-side="home" onclick="event.stopPropagation();openTeamAt(this)">' + esc(h.name) + logo(h) + '</div>' +
+          '<div class="mid">' + esc(mid) + '</div>' +
+          '<div class="team away tlink" data-i="' + g._i + '" data-side="away" onclick="event.stopPropagation();openTeamAt(this)">' + logo(a) + esc(a.name) + '</div>' +
+        '</div></div>';
+    });
+  });
+  $("games").innerHTML = html || "<p class='note' style='padding:16px'>No games in this window.</p>";
+}
+
+function toggleView() {
+  SHOW_PAST = !SHOW_PAST;
+  $("toggle").textContent = SHOW_PAST ? "Show upcoming" : "Show past 7 days";
+  render();
+}
+
+// ---------- Settings ----------
+
+function openSettings() {
+  let html = "<div class='hint'>Teams: uncheck to hide a team's games.</div>";
+  TEAMS.forEach(t => {
+    html += '<div class="row"><input type="checkbox" ' + (teamOn(t.id) ? "checked" : "") +
+      ' onchange="setTeam(\'' + t.id + '\', this.checked)">' + esc(t.label) + '</div>';
+  });
+  html += "<h2>Competitions</h2><div class='hint'>Auto = your teams' games, plus the default competitions. Show all = every game. Hide = none.</div>";
+  const comps = Object.keys(COMPS).map(id => Object.assign({ id: id }, COMPS[id]))
+    .sort((a, b) => a.sport - b.sport || a.name.localeCompare(b.name));
+  comps.forEach(c => {
+    const mode = SETTINGS.comp[c.id] || "auto";
+    html += '<div class="row">' + compLogo(c.id) + '<span>' + esc(c.name) + '</span>' +
+      '<select onchange="setComp(' + c.id + ', this.value)">' +
+      ["auto", "show", "hide"].map(v => '<option value="' + v + '"' + (mode === v ? " selected" : "") + '>' +
+        (v === "auto" ? "Auto" : v === "show" ? "Show all" : "Hide") + '</option>').join("") +
+      '</select></div>';
+  });
+  $("sbody").innerHTML = html;
+  $("settings").style.display = "block";
+  $("settings").scrollTop = 0;
+}
+function closeSettings() { $("settings").style.display = "none"; }
+function setTeam(id, on) { SETTINGS.team[id] = on; saveSettings(); render(); }
+function setComp(id, v) { SETTINGS.comp[id] = v; saveSettings(); render(); }
+
+// ---------- Standings ----------
+
+function getRaw(row, key, i) {
+  if (row[key] != null) return row[key];
+  if (row.stats && row.stats[key] != null) return row.stats[key];
+  if (row.values && row.values[i] != null) return row.values[i];
+  return "";
+}
+function num(v) { const x = parseFloat(String(v)); return isNaN(x) ? 0 : x; }
+function fmt(v) {
+  if (Array.isArray(v)) return v.map(x => x && typeof x === "object" ? (x.result || "") : x).join(" ");
+  if (v && typeof v === "object") return v.result || v.name || "";
+  return v == null ? "" : v;
+}
+function zoneText(z) {
+  const p = z.pos.slice().sort((a, b) => a - b);
+  return p.length > 1 ? p[0] + "-" + p[p.length - 1] : String(p[0]);
+}
+
+function standingsHtml(d, cid) {
+  const acc = {}, liveRes = {};
+  LIVE_GAMES.filter(g => g.competitionId === cid).forEach(g => {
+    if (LIVE_ADJUST) {
+      const dl = liveDeltas(g);
+      Object.keys(dl).forEach(id => {
+        const o = acc[id] || { p: 0, w: 0, l: 0, d: 0, pts: 0 };
+        const x = dl[id];
+        o.p += x.p; o.w += x.w; o.l += x.l; o.d += x.d; o.pts += x.pts;
+        acc[id] = o;
+      });
+    }
+    Object.assign(liveRes, liveResults(g));
+  });
+
+  const zones = (ZONES[cid] || []).filter(z => z.pos && z.pos.length);
+  const zoneFor = pos => zones.find(z => z.pos.indexOf(pos) >= 0);
+  const sport = CUR ? CUR._sport : 1;
+
+  let html = "";
+  (d.standings || []).forEach(st => {
+    const headers = (st.headers || []).filter(h => h.key !== "nextMatch");
+    const K = { p: "gamePlayed", w: "gamesWon", d: "gamesEven", l: "gamesLost", pts: "points" };
+    const has = k => headers.some(h => h.key === K[k]);
+
+    let rows = (st.rows || []).map((row, i) => {
+      const c = row.competitor || {};
+      const vals = {};
+      headers.forEach((h, j) => { vals[h.key] = getRaw(row, h.key, j); });
+      const o = acc[c.id];
+      if (o) {
+        if (has("p"))   vals[K.p]   = num(vals[K.p]) + o.p;
+        if (has("w"))   vals[K.w]   = num(vals[K.w]) + o.w;
+        if (has("l"))   vals[K.l]   = num(vals[K.l]) + o.l;
+        if (has("d"))   vals[K.d]   = num(vals[K.d]) + o.d;
+        if (has("pts")) vals[K.pts] = num(vals[K.pts]) + o.pts;
+      }
+      return { c, vals, adjusted: !!o, origIndex: i };
+    });
+
+    if (rows.some(r => r.adjusted) && has("pts")) {
+      rows.sort((a, b) =>
+        num(b.vals[K.pts]) - num(a.vals[K.pts]) ||
+        num(b.vals[K.w]) - num(a.vals[K.w]) ||
+        a.origIndex - b.origIndex);
+    }
+
+    html += "<h2>" + esc(st.displayName) + "</h2><table><tr><th>#</th><th>Team</th>" +
+      headers.map(h => "<th>" + esc(h.name) + "</th>").join("") + "</tr>";
+    rows.forEach((r, idx) => {
+      const cells = headers.map(h => {
+        if (h.key === "recentForm") return "<td>" + formHtml(r.vals[h.key]) + "</td>";
+        return "<td>" + esc(fmt(r.vals[h.key])) + "</td>";
+      }).join("");
+      const z = zoneFor(idx + 1);
+      const posStyle = z ? ' style="background:' + z.bg + ';color:' + z.fg + '"' : "";
+      const lr = liveRes[r.c.id];
+      const liveTag = lr ? ' <span class="lscore ' + lr.cls + '">' + esc(lr.text) + '</span>' : "";
+      html += '<tr><td class="pos"' + posStyle + '>' + (idx + 1) + "</td>" +
+        '<td class="tb tlink" data-id="' + esc(r.c.id) + '" data-sport="' + sport + '" data-name="' + esc(r.c.name || "") +
+        '" onclick="openTeamFromEl(this)">' + (r.c.id ? logo(r.c) : "") + esc(r.c.name || "") + liveTag + "</td>" +
+        cells + "</tr>";
+    });
+    html += "</table>";
+  });
+
+  if (zones.length) {
+    html += '<div class="legend">' + zones.map(z =>
+      '<span><span class="sw" style="background:' + z.bg + '"></span>' + esc(z.label) + ' (' + zoneText(z) + ')</span>'
+    ).join("") + "</div>";
+  }
+  return html || "<p class='note'>No table for this competition.</p>";
+}
+
+// ---------- Goals (soccer) and quarter scores (basketball) ----------
+
+function goalsHtml(gm) {
+  const evs = gm.events || [];
+  const teams = { [gm.homeCompetitor && gm.homeCompetitor.id]: gm.homeCompetitor, [gm.awayCompetitor && gm.awayCompetitor.id]: gm.awayCompetitor };
+  const goals = evs.filter(e => {
+    const n = String((e.eventType && e.eventType.name) || e.name || e.typeName || e.type || "").toLowerCase();
+    return /goal/.test(n) && !/shootout|missed/.test(n);
+  });
+  if (!goals.length) {
+    const keys = evs[0] ? Object.keys(evs[0]).join(", ") : "none";
+    return "<p class='note'>No goal events found in the feed. Event fields: " + esc(keys) + "</p>";
+  }
+  return goals.map(e => {
+    const min = e.gameTime != null ? e.gameTime + "'" : (e.time || e.minute || "");
+    const scorer = (e.player && e.player.name) || e.playerName || (e.athlete && e.athlete.name) || e.participantName || "?";
+    const tm = teams[e.competitorId] || {};
+    return '<div class="goal"><span class="min">' + esc(min) + '</span>' +
+      (tm.id ? logo(tm) : "") + '<span>' + esc(scorer) + '</span></div>';
+  }).join("");
+}
+
+function quartersHtml(gm) {
+  const st = gm.stages || [];
+  const rows = st.map(s => {
+    const name = s.name || s.stageName || s.shortName || "";
+    const hs = s.homeScore != null ? s.homeScore : (s.homeCompetitor && s.homeCompetitor.score);
+    const as = s.awayScore != null ? s.awayScore : (s.awayCompetitor && s.awayCompetitor.score);
+    return { name, hs, as };
+  }).filter(r => r.hs != null && r.as != null);
+  if (!rows.length) {
+    const keys = st[0] ? Object.keys(st[0]).join(", ") : "none";
+    return "<p class='note'>Quarter scores not found in the feed. Stage fields: " + esc(keys) + "</p>";
+  }
+  const body = rows.map(r =>
+    "<tr><td>" + esc(r.name) + "</td><td>" + esc(r.hs) + "</td><td>" + esc(r.as) + "</td></tr>").join("");
+  return "<table class='qtable'><tr><th>Period</th><th>" + esc(gm.homeCompetitor.name) + "</th><th>" +
+    esc(gm.awayCompetitor.name) + "</th></tr>" + body + "</table>";
+}
+
+// ---------- Players, lineups, basketball stats ----------
+
+function isStarter(m) { return m.isStarter === true || m.starter === true || m.lineupStatus === 1 || m.lineType === 1; }
+function hasFlag(m) { return ["isStarter", "starter", "lineupStatus", "lineType"].some(k => k in m); }
+
+function playerRows(list, team) {
+  if (!list.length) return "<p class='note'>None.</p>";
+  return list.map(m => '<div class="player" data-id="' + esc(m.athleteId) + '" data-name="' + esc(m.name) +
+    '" onclick="showPlayer(this)">' + logo(team) + '<span class="num">' + esc(m.jerseyNumber) + '</span>' +
+    esc(m.name || "?") + '</div>').join("");
+}
+
+function soccerBlock(list, team) {
+  if (!list.length) return "<p class='note'>No players.</p>";
+  if (!list.some(hasFlag)) {
+    return "<p class='note'>Starting lineup not in the feed. Showing the squad instead.</p>" + playerRows(list, team);
+  }
+  return "<h3>Starting lineup</h3>" + playerRows(list.filter(isStarter), team) +
+         "<h3>Substitutes</h3>" + playerRows(list.filter(m => !isStarter(m)), team);
+}
+
+const BK = {
+  "MIN": ["minutes", "min", "minutesplayed"],
+  "PTS": ["points", "pts"],
+  "REB": ["rebounds", "reb", "totalrebounds", "rebs"],
+  "AST": ["assists", "ast"],
+  "FG%": ["fieldgoalspercentage", "fieldgoalpercentage", "fgpercentage", "fg%"],
+  "FT%": ["freethrowspercentage", "freethrowpercentage", "ftpercentage", "ft%"]
+};
+function bStat(m, keys) {
+  for (const s of (m.stats || [])) {
+    const n = String(s.name || s.shortName || s.typeId || "").toLowerCase();
+    if (keys.indexOf(n) >= 0) return s.value != null ? s.value : "-";
+  }
+  return "-";
+}
+function basketBlock(list, team) {
+  if (!list.length) return "<p class='note'>No players.</p>";
+  const keys = Object.keys(BK);
+  const rows = list.map(m => '<tr><td class="pn">' + logo(team) + esc(m.name || "?") + '</td>' +
+    keys.map(k => "<td>" + esc(bStat(m, BK[k])) + "</td>").join("") + "</tr>").join("");
+  return "<table><tr><th>Player</th>" + keys.map(k => "<th>" + k + "</th>").join("") + "</tr>" + rows + "</table>" +
+    "<p class='note'>Per-player game stats aren't in the free feed. Showing the roster.</p>";
+}
+
+function loadLineup() {
+  const g = CUR;
+  if (!g) return Promise.resolve();
+  return getJson(API + "game/?" + Q + "&gameId=" + g.id).then(j => {
+    if (CUR !== g) return;
+    const gm = j.game || {};
+    let top = "";
+    if (g._sport === 1) {
+      top += "<h2>Goals</h2>" + goalsHtml(gm);
+    } else {
+      top += "<h2>Quarter scores</h2>" + quartersHtml(gm);
+    }
+    $("events").innerHTML = top;
+
+    const members = gm.members || [];
+    if (!members.length) { $("lineup").innerHTML = "<p class='note'>No players in this game yet.</p>"; return; }
+    let html = "";
+    [gm.homeCompetitor, gm.awayCompetitor].filter(Boolean).forEach(t => {
+      const list = members.filter(m => String(m.competitorId) === String(t.id));
+      html += '<div class="team-head tlink" data-id="' + esc(t.id) + '" data-sport="' + g._sport +
+        '" data-name="' + esc(t.name) + '" onclick="openTeamFromEl(this)">' + logo(t) + '<span>' + esc(t.name) + '</span></div>';
+      html += g._sport === 1 ? soccerBlock(list, t) : basketBlock(list, t);
+    });
+    $("lineup").innerHTML = html;
+  }).catch(() => {
+    if (CUR !== g) return;
+    $("events").innerHTML = "<p class='note'>Could not load the game details.</p>";
+    $("lineup").innerHTML = "<p class='note'>Could not load players.</p>";
+  });
+}
+
+function loadTable() {
+  const g = CUR;
+  if (!g) return Promise.resolve();
+  return getJson(API + "standings/?" + Q + "&competitions=" + g.competitionId + "&withSeasons=true")
+    .then(d => { if (CUR === g) $("table").innerHTML = standingsHtml(d, g.competitionId); })
+    .catch(() => { if (CUR === g) $("table").innerHTML = "<p class='note'>Could not load the table.</p>"; });
+}
+
+// ---------- Player stats for the game's competition ----------
+
+const STATS = {};
+function compStats(cid) {
+  if (STATS[cid]) return Promise.resolve(STATS[cid]);
+  return getJson(API + "stats/?" + Q + "&competitions=" + cid + "&competitors=&withSeasons=true").then(d => (STATS[cid] = d));
+}
+
+function showPlayer(el) {
+  const id = el.dataset.id, name = el.dataset.name, cid = CUR.competitionId;
+  const out = $("pstats");
+  out.innerHTML = '<div class="card"><b>' + esc(name) + '</b><p class="note">Loading...</p></div>';
+  out.scrollIntoView({ behavior: "smooth", block: "start" });
+  compStats(cid).then(d => {
+    const tables = (d.stats && d.stats.athletesStats && d.stats.athletesStats.tables) || [];
+    let rows = "";
+    tables.forEach(t => (t.rows || []).forEach(row => {
+      if (row.entity && String(row.entity.id) === String(id)) {
+        (row.stats || []).forEach(s => { rows += "<tr><td>" + esc(t.name) + "</td><td>" + esc(s.value) + "</td></tr>"; });
+      }
+    }));
+    out.innerHTML = '<div class="card"><b>' + esc(name) + '</b> - ' + esc(CUR.competitionDisplayName) +
+      (rows ? "<table><tr><th>Stat</th><th>Value</th></tr>" + rows + "</table>"
+            : "<p class='note'>Not in the top 20 of any stat table for this competition.</p>") +
+      "<button onclick=\"document.getElementById('pstats').innerHTML=''\">Close</button></div>";
+  }).catch(() => {
+    out.innerHTML = '<div class="card"><b>' + esc(name) + '</b><p class="note">Could not load stats.</p></div>';
+  });
+}
+
+// ---------- Team pages: last 5 / next 5, or full season ----------
+
+const DAY_CACHE = {};
+function dayGames(sport, d) {
+  const key = sport + "|" + isoDay(d);
+  if (!DAY_CACHE[key]) {
+    DAY_CACHE[key] = getJson(API + "games/allscores/?" + Q + "&sports=" + sport +
+      "&startDate=" + ddmmyyyy(d) + "&endDate=" + ddmmyyyy(d))
+      .then(j => (j.games || []).map(g => { g._sport = sport; return g; }))
+      .catch(() => { delete DAY_CACHE[key]; return []; });
+  }
+  return DAY_CACHE[key];
+}
+function addDays(base, n) { const d = new Date(base); d.setDate(d.getDate() + n); return d; }
+function datesBetween(a, b) {
+  const out = [];
+  for (let d = new Date(a); d <= b; d = addDays(d, 1)) out.push(new Date(d));
+  return out;
+}
+function involves(g, id) {
+  return String(g.homeCompetitor.id) === String(id) || String(g.awayCompetitor.id) === String(id);
+}
+async function scanDays(sport, teamId, dates) {
+  const out = [];
+  for (let i = 0; i < dates.length; i += 14) {
+    const chunk = await Promise.all(dates.slice(i, i + 14).map(d => dayGames(sport, d)));
+    chunk.forEach(list => list.forEach(g => {
+      if (involves(g, teamId) && !COMP_EXCLUDE.test(g.competitionDisplayName || "")) out.push(g);
+    }));
+  }
+  return out;
+}
+async function scanUntil(c, dir, want, maxDays, test) {
+  const found = new Map();
+  const today = new Date();
+  for (let k = 0; k <= maxDays && found.size < want; k += 14) {
+    const dates = [];
+    for (let j = 0; j < 14 && k + j <= maxDays; j++) dates.push(addDays(today, dir * (k + j)));
+    (await scanDays(c.sport, c.teamId, dates)).filter(test).forEach(g => found.set(g.id, g));
+  }
+  return [...found.values()];
+}
+async function nearGames(c) {
+  const past = (await scanUntil(c, -1, 5, LOOKBACK_DAYS, isPast))
+    .sort((a, b) => b.startTime.localeCompare(a.startTime)).slice(0, 5);
+  const future = (await scanUntil(c, 1, 5, LOOKBACK_DAYS, g => !isPast(g)))
+    .sort((a, b) => a.startTime.localeCompare(b.startTime)).slice(0, 5);
+  return { past, future };
+}
+async function seasonGames(c) {
+  const s = new Date(SEASON_START[c.sport] + "T12:00:00");
+  const e = new Date(SEASON_END[c.sport] + "T12:00:00");
+  const all = await scanDays(c.sport, c.teamId, datesBetween(s, e));
+  const uniq = [...new Map(all.map(g => [g.id, g])).values()];
+  return {
+    past: uniq.filter(isPast).sort((a, b) => b.startTime.localeCompare(a.startTime)),
+    future: uniq.filter(g => !isPast(g)).sort((a, b) => a.startTime.localeCompare(b.startTime))
+  };
+}
+
+let TEAM_CTX = null;
+let TEAM_VIEW = "recent";
+let TEAM_SEQ = 0;
+
+function openTeamFromEl(el) {
+  openTeam(el.dataset.id, Number(el.dataset.sport), el.dataset.name);
+}
+function openTeamAt(el) {
+  const g = ALL[Number(el.dataset.i)];
+  if (!g) return;
+  const c = el.dataset.side === "home" ? g.homeCompetitor : g.awayCompetitor;
+  openTeam(c.id, g._sport, c.name);
+}
+function openTeam(teamId, sport, name) {
+  CUR = null;
+  clearInterval(timer);
+  TEAM_CTX = { teamId, sport, name };
+  TEAM_VIEW = "recent";
+  const head = $("phead");
+  head.style.background = "#b00";
+  head.style.color = "#fff";
+  $("ptitle").textContent = name;
+  $("pbody").innerHTML =
+    '<div style="padding:10px 16px">' +
+      '<button class="tmode" onclick="setTeamMode(\'recent\')">Last 5 / next 5</button>' +
+      '<button class="tmode" onclick="setTeamMode(\'season\')">Full season</button>' +
+    '</div><div id="tbody"></div>';
+  $("panel").style.display = "block";
+  $("panel").scrollTop = 0;
+  loadTeam();
+}
+function setTeamMode(m) { TEAM_VIEW = m; loadTeam(); }
+
+function setTeamBody(my, html) {
+  const el = $("tbody");
+  if (el && my === TEAM_SEQ) el.innerHTML = html;
+}
+function loadTeam() {
+  const c = TEAM_CTX;
+  if (!c) return;
+  const my = ++TEAM_SEQ;
+  setTeamBody(my, "<p class='note'>Loading" + (TEAM_VIEW === "season" ? " the full season (this can take a minute)" : "") + "...</p>");
+  const job = TEAM_VIEW === "season" ? seasonGames(c) : nearGames(c);
+  job.then(r => setTeamBody(my, teamHtml(r.past, r.future)))
+     .catch(e => setTeamBody(my, "<p class='note'>Could not load: " + esc(e.message) + "</p>"));
+}
+function trow(g) {
+  const h = g.homeCompetitor, a = g.awayCompetitor;
+  const when = new Date(g.startTime).toLocaleString("en-GB", {
+    weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"
+  });
+  const live = isLive(g);
+  const mid = hasScore(g) && isPast(g) ? h.score + " : " + a.score : "vs";
+  return '<div class="trow"><div class="when">' + esc(when) + ' · ' + esc(g.competitionDisplayName) +
+    (live ? ' <span class="livetag">LIVE</span>' : '') + '</div>' +
+    '<div class="match"><div class="team home">' + esc(h.name) + logo(h) + '</div>' +
+    '<div class="mid">' + esc(mid) + '</div>' +
+    '<div class="team away">' + logo(a) + esc(a.name) + '</div></div></div>';
+}
+function teamHtml(past, future) {
+  return "<h2>Results</h2>" +
+    (past.length ? past.map(trow).join("") : "<p class='note'>No results found.</p>") +
+    "<h2>Upcoming</h2>" +
+    (future.length ? future.map(trow).join("") : "<p class='note'>No upcoming games found.</p>");
+}
+
+// ---------- Game panel ----------
+
+function openGame(i) {
+  CUR = ALL[i];
+  clearInterval(timer);
+  TEAM_SEQ++;
+  const col = compColor(CUR);
+  const head = $("phead");
+  head.style.background = col.bg;
+  head.style.color = col.fg;
+  $("panel").style.display = "block";
+  $("panel").scrollTop = 0;
+  $("ptitle").textContent = CUR.homeCompetitor.name + " - " + CUR.awayCompetitor.name;
+  $("pbody").innerHTML = '<div id="pstats"></div>' +
+    '<div id="events">Loading...</div>' +
+    '<h2>' + (CUR._sport === 1 ? "Lineups" : "Player stats") + '</h2>' +
+    '<div id="lineup">Loading...</div>' +
+    '<h2>Table: ' + esc(CUR.competitionDisplayName) + '</h2>' +
+    '<div id="table">Loading...</div>';
+  loadLineup();
+  loadTable();
+  timer = setInterval(() => { loadLineup(); loadTable(); }, 30000);
+}
+
+function closePanel() {
+  clearInterval(timer);
+  CUR = null;
+  TEAM_CTX = null;
+  TEAM_SEQ++;
+  $("panel").style.display = "none";
+}
+
+loadGames().catch(e => setStatus("Error: " + e.message));
+setInterval(() => { loadGames().catch(() => {}); }, 60000);
+</script>
+</body>
+</html>
