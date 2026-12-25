@@ -1,0 +1,45 @@
+name: test18
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: run
+        env:
+          BDL_KEY: ${{ secrets.BALLDONTLIE_KEY }}
+        run: |
+          cat > t.py << 'EOF'
+          import json, os, time, urllib.request, urllib.error
+          KEY = os.environ.get("BDL_KEY", "")
+          print("KEY PRESENT", bool(KEY), "LENGTH", len(KEY))
+          B = "https://api.balldontlie.io"
+          def get(path):
+              req = urllib.request.Request(B + path, headers={"Authorization": KEY, "User-Agent": "Mozilla/5.0"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      return r.status, json.loads(r.read().decode("utf-8", "replace"))
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode("utf-8", "replace")[:300]
+          st, g = get("/nba/v1/games?start_date=2026-12-15&end_date=2026-12-24&per_page=100")
+          print("GAMES STATUS", st)
+          if st != 200:
+              print("GAMES BODY", g)
+              raise SystemExit
+          finals = [x for x in g["data"] if "Final" in str(x.get("status", ""))]
+          print("FINAL GAMES", len(finals))
+          if not finals:
+              raise SystemExit
+          gid = finals[0]["id"]
+          print("TEST GAME", gid, finals[0]["home_team"]["full_name"], "vs", finals[0]["visitor_team"]["full_name"])
+          for path in ["/nba/v1/box_scores?game_ids[]=%d" % gid, "/nba/v1/stats?game_ids[]=%d" % gid]:
+              time.sleep(13)
+              st, body = get(path)
+              print("PATH", path.split("?")[0], "STATUS", st)
+              if st == 200:
+                  rows = body.get("data", [])
+                  print("ROWS", len(rows))
+                  print("SAMPLE", json.dumps(rows[0])[:600] if rows else None)
+              else:
+                  print("BODY", body)
+          EOF
+          python3 t.py
