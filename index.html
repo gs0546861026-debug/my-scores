@@ -133,12 +133,17 @@ const TEAMS = [
   {id:"hbs", label:"Hapoel Beer Sheva", n:/Hapoel Beer Sheva/, s:[1]},
   {id:"bsak", label:"Bnei Sakhnin", n:/Bnei Sakhnin/, s:[1]},
   {id:"mnet", label:"Maccabi Netanya", n:/Maccabi Netanya/, s:[1]},
-  // Rest of Ligat Ha'al (football), added so their cup games show too
   {id:"hpt", label:"Hapoel Petah Tikva", n:/Hapoel Petah Tikva/, s:[1]},
   {id:"hrg", label:"Hapoel Ramat Gan", n:/Hapoel Ramat Gan/, s:[1]},
   {id:"kshm", label:"Hapoel Kiryat Shmona", n:/Kiryat Shmona/, s:[1]},
   {id:"tib", label:"Ironi Tiberias", n:/Ironi Tiberias/, s:[1]},
-  {id:"bnr", label:"Maccabi Bnei Reineh", n:/Bnei Reineh/, s:[1]}
+  {id:"bnr", label:"Maccabi Bnei Reineh", n:/Bnei Reineh/, s:[1]},
+  // Added: English clubs
+  {id:"mun", label:"Manchester United", n:/Manchester United/, s:[1]},
+  {id:"mci", label:"Manchester City", n:/Manchester City/, s:[1]},
+  {id:"ars", label:"Arsenal", n:/Arsenal/, s:[1]},
+  {id:"che", label:"Chelsea", n:/Chelsea/, s:[1]},
+  {id:"tot", label:"Tottenham", n:/Tottenham/, s:[1]}
 ];
 
 const COMP_IDS = [42, 47, 569];
@@ -169,7 +174,8 @@ const ZONES = {
   ]
 };
 
-const TEAM_EXCLUDE = /\(W\)|\bW\b|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve|Inter Miami|Blue|NCAA|G League/i;
+// Cayes excluded: Juventus des Cayes (Haiti) is not the Italian club
+const TEAM_EXCLUDE = /\(W\)|\bW\b|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve|Inter Miami|Blue|NCAA|G League|Cayes/i;
 const COMP_EXCLUDE = /FIBA|Eurocup|NCAA|G League|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve/i;
 
 const DAYS_BACK = 7, DAYS_FORWARD = 7;
