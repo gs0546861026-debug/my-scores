@@ -78,6 +78,7 @@ td:first-child,th:first-child{text-align:left}
 .qs td.tn img{width:16px;height:16px;vertical-align:middle;margin-right:5px}
 .qs td.tn span{vertical-align:middle}
 .qs .tot{font-weight:bold;border-left:1px solid #333}
+.flag{width:18px;height:12px;object-fit:cover;border-radius:2px;vertical-align:middle;margin-right:5px;flex:none}
 .switch{display:flex;gap:8px;padding:8px 16px 4px}
 .switch button{flex:1;background:#222;color:#ccc;border:1px solid #444;border-radius:8px;padding:9px 8px;font:inherit;font-size:13px;font-weight:bold}
 .switch button.on{background:#b00;color:#fff;border-color:#b00}
@@ -823,11 +824,16 @@ function isStarter(m) {
 }
 function hasFlag(m) { return ["isStarter", "starter", "lineupStatus", "lineType", "status", "statusText"].some(k => k in m); }
 
+// Player's country flag, from the nationalId the feed gives for each squad member.
+function flag(m) {
+  const id = m && m.nationalId;
+  return id ? '<img class="flag" src="https://imagecache.365scores.com/image/upload/f_png,w_20,h_20,c_limit/v1/Countries/' + id + '" onerror="this.remove()" alt="">' : "";
+}
 function playerRows(list, team) {
   if (!list.length) return "<p class='note'>None.</p>";
   return list.map(m => '<div class="player" data-id="' + esc(m.athleteId) + '" data-name="' + esc(m.name) +
     '" onclick="showPlayer(this)">' + logo(team) + '<span class="num">' + esc(m.jerseyNumber) + '</span>' +
-    esc(m.name || "?") + '</div>').join("");
+    flag(m) + esc(m.name || "?") + '</div>').join("");
 }
 
 function soccerBlock(list, team) {
@@ -884,7 +890,7 @@ function basketBlock(list, team) {
   const players = list.filter(m => Number(m.status) !== 4);
   if (!players.length) return "<p class='note'>No players.</p>";
   const keys = BK.map(s => s.k);
-  const rows = players.map(m => '<tr><td class="pn">' + logo(team) + (m.jerseyNumber > 0 ? '<span class="num">' + esc(m.jerseyNumber) + '</span>' : '') + esc(m.name || "?") + '</td>' +
+  const rows = players.map(m => '<tr><td class="pn">' + logo(team) + (m.jerseyNumber > 0 ? '<span class="num">' + esc(m.jerseyNumber) + '</span>' : '') + flag(m) + esc(m.name || "?") + '</td>' +
     BK.map(spec => "<td>" + esc(bStat(m, spec)) + "</td>").join("") + "</tr>").join("");
   const table = "<table><tr><th>Player</th>" + keys.map(k => "<th>" + k + "</th>").join("") + "</tr>" + rows + "</table>";
   if (hasStatsIn(players)) return table;

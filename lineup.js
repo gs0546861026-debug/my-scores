@@ -9,6 +9,7 @@ css.textContent = `
 .ic{display:flex;flex-wrap:wrap;gap:5px;font-size:11px;font-weight:bold;align-items:center}
 .aw .ic{justify-content:flex-end}
 .cd{display:inline-block;width:9px;height:12px;border-radius:2px}
+.fl{width:18px;height:12px;object-fit:cover;border-radius:2px;vertical-align:-1px;margin-right:5px}
 .ev{display:flex;gap:8px;padding:8px 16px;border-bottom:1px solid #222;font-size:14px}
 .ev span:first-child{color:#f5c542;min-width:40px}
 .ev small{display:block;color:#888}`;
@@ -66,8 +67,9 @@ function football(gm) {
     const lu = (t.lineups && t.lineups.members) || [];
     return lu.map(x => Object.assign({}, members.find(m => m.id == x.id), x));
   });
+  const flagImg = p => (p && p.nationalId) ? '<img class="fl" src="https://imagecache.365scores.com/image/upload/f_png,w_20,h_20,c_limit/v1/Countries/' + p.nationalId + '" onerror="this.remove()" alt="">' : "";
   const cell = (p, side) => !p ? "<div></div>" :
-    '<div class="lp ' + side + '"><b>' + esc(p.jerseyNumber) + "</b><div>" + esc(p.shortName || p.name) +
+    '<div class="lp ' + side + '"><b>' + esc(p.jerseyNumber) + "</b><div>" + flagImg(p) + esc(p.shortName || p.name) +
     '<div class="ic">' + (marks[p.id] || "") + "</div></div></div>";
   const block = (title, status) => {
     const [h, a] = lists.map(l => l.filter(p => p.status == status));
