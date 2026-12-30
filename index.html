@@ -78,6 +78,11 @@ td:first-child,th:first-child{text-align:left}
 .qs td.tn img{width:16px;height:16px;vertical-align:middle;margin-right:5px}
 .qs td.tn span{vertical-align:middle}
 .qs .tot{font-weight:bold;border-left:1px solid #333}
+.switch{display:flex;gap:8px;padding:8px 16px 4px}
+.switch button{flex:1;background:#222;color:#ccc;border:1px solid #444;border-radius:8px;padding:9px 8px;font:inherit;font-size:13px;font-weight:bold}
+.switch button.on{background:#b00;color:#fff;border-color:#b00}
+#lineup .spane{display:none}
+#lineup .spane.on{display:block}
 .tmode{background:#333;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 10px;margin-right:8px;font-size:13px}
 .trow{padding:9px 16px;border-bottom:1px solid #222;font-size:13px}
 .trow .when{font-size:11px;color:#aaa;text-align:center;margin-bottom:4px}
@@ -195,7 +200,7 @@ const ZONES = {
 };
 
 // Cayes excluded: Juventus des Cayes (Haiti) is not the Italian club
-const TEAM_EXCLUDE = /\(W\)|\bW\b|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve|Next Gen|Castilla|Inter Miami|Blue|NCAA|G League|Cayes/i;
+const TEAM_EXCLUDE = /\(W\)|\bW\b|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve|Next Gen|Castilla|Beitar Kfar Saba|Inter Miami|Blue|NCAA|G League|Cayes/i;
 const COMP_EXCLUDE = /FIBA|Eurocup|NCAA|G League|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve/i;
 // Competitions Gal follows that COMP_EXCLUDE would otherwise drop: EuroCup (329) and the
 // Basketball Champions League (6391, shown as "FIBA Champions League - Group X").
@@ -204,6 +209,9 @@ function compBlocked(name, id) {
   if (COMP_ALLOW_IDS.indexOf(Number(id)) >= 0) return false;
   return COMP_EXCLUDE.test(name || "");
 }
+
+// Tables that are really several tables: NBA by conference, EuroCup by group.
+const SPLIT_GROUPS = [103, 329];
 
 const DAYS_BACK = 7, DAYS_FORWARD = 7;
 const LIVE_MINUTES = 180;
@@ -349,6 +357,7 @@ let ALL = [];
 let LIVE_GAMES = [];
 let COMPS = {};
 let CUR = null;
+let STATS_TEAM = 0;
 let timer = null;
 let SHOW_PAST = false;
 
@@ -542,7 +551,7 @@ function standingsHtml(d, cid) {
         if (has("d"))   vals[K.d]   = num(vals[K.d]) + o.d;
         if (has("pts")) vals[K.pts] = num(vals[K.pts]) + o.pts;
       }
-      return { c, vals, adjusted: !!o, origIndex: i };
+      return { c, vals, adjusted: !!o, origIndex: i, groupNum: row.groupNum };
     });
 
     if (rows.some(r => r.adjusted) && has("pts")) {
@@ -552,23 +561,39 @@ function standingsHtml(d, cid) {
         a.origIndex - b.origIndex);
     }
 
-    html += "<h2>" + esc(st.displayName) + "</h2><table><tr><th>#</th><th>Team</th>" +
-      headers.map(h => "<th>" + esc(h.name) + "</th>").join("") + "</tr>";
-    rows.forEach((r, idx) => {
-      const cells = headers.map(h => {
-        if (h.key === "recentForm") return "<td>" + formHtml(r.vals[h.key]) + "</td>";
-        return "<td>" + esc(fmt(r.vals[h.key])) + "</td>";
-      }).join("");
-      const z = zoneFor(idx + 1);
-      const posStyle = z ? ' style="background:' + z.bg + ';color:' + z.fg + '"' : "";
-      const lr = liveRes[r.c.id];
-      const liveTag = lr ? ' <span class="lscore ' + lr.cls + '">' + esc(lr.text) + '</span>' : "";
-      html += '<tr><td class="pos"' + posStyle + '>' + (idx + 1) + "</td>" +
-        '<td class="tb tlink" data-id="' + esc(r.c.id) + '" data-sport="' + sport + '" data-name="' + esc(r.c.name || "") +
-        '" onclick="openTeamFromEl(this)">' + (r.c.id ? logo(r.c) : "") + esc(r.c.name || "") + liveTag + "</td>" +
-        cells + "</tr>";
-    });
-    html += "</table>";
+    const oneTable = (list, title) => {
+      let out = "<h2>" + esc(title) + "</h2><table><tr><th>#</th><th>Team</th>" +
+        headers.map(h => "<th>" + esc(h.name) + "</th>").join("") + "</tr>";
+      list.forEach((r, idx) => {
+        const cells = headers.map(h => {
+          if (h.key === "recentForm") return "<td>" + formHtml(r.vals[h.key]) + "</td>";
+          return "<td>" + esc(fmt(r.vals[h.key])) + "</td>";
+        }).join("");
+        const z = zoneFor(idx + 1);
+        const posStyle = z ? ' style="background:' + z.bg + ';color:' + z.fg + '"' : "";
+        const lr = liveRes[r.c.id];
+        const liveTag = lr ? ' <span class="lscore ' + lr.cls + '">' + esc(lr.text) + '</span>' : "";
+        out += '<tr><td class="pos"' + posStyle + '>' + (idx + 1) + "</td>" +
+          '<td class="tb tlink" data-id="' + esc(r.c.id) + '" data-sport="' + sport + '" data-name="' + esc(r.c.name || "") +
+          '" onclick="openTeamFromEl(this)">' + (r.c.id ? logo(r.c) : "") + esc(r.c.name || "") + liveTag + "</td>" +
+          cells + "</tr>";
+      });
+      return out + "</table>";
+    };
+    // NBA and the EuroCup really hold several tables: one per conference / group, each numbered from 1.
+    if (SPLIT_GROUPS.indexOf(Number(cid)) >= 0 && rows.some(r => r.groupNum != null)) {
+      const groups = (st.groups || []).filter(g => rows.some(r => Number(r.groupNum) === Number(g.num)));
+      if (groups.length) {
+        groups.forEach(g => {
+          const list = rows.filter(r => Number(r.groupNum) === Number(g.num));
+          if (list.length) html += oneTable(list, g.name);
+        });
+      } else {
+        html += oneTable(rows, st.displayName);
+      }
+    } else {
+      html += oneTable(rows, st.displayName);
+    }
   });
 
   if (zones.length) {
@@ -845,13 +870,20 @@ function loadLineup() {
       $("lineup").innerHTML = "<p class='note'>No players in this game yet.</p>";
       return;
     }
+    const teamHead = t => '<div class="team-head tlink" data-id="' + esc(t.id) + '" data-sport="' + g._sport +
+      '" data-name="' + esc(t.name) + '" onclick="openTeamFromEl(this)">' + logo(t) + '<span>' + esc(t.name) + '</span></div>';
     let html = "";
-    sides.forEach(x => {
-      const t = x.team, list = x.list;
-      html += '<div class="team-head tlink" data-id="' + esc(t.id) + '" data-sport="' + g._sport +
-        '" data-name="' + esc(t.name) + '" onclick="openTeamFromEl(this)">' + logo(t) + '<span>' + esc(t.name) + '</span></div>';
-      html += g._sport === 1 ? soccerBlock(list, t) : basketBlock(list, t);
-    });
+    if (g._sport === 1) {
+      sides.forEach(x => { html += teamHead(x.team) + soccerBlock(x.list, x.team); });
+    } else {
+      // One team's stats at a time, picked with the switch above.
+      html += '<div class="switch" id="statsw">' + sides.map((x, i) =>
+        '<button class="' + (i === STATS_TEAM ? "on" : "") + '" onclick="showStats(' + i + ')">' +
+        esc(x.team.shortName || x.team.name) + '</button>').join("") + '</div>';
+      html += sides.map((x, i) =>
+        '<div class="spane' + (i === STATS_TEAM ? " on" : "") + '" data-i="' + i + '">' +
+        teamHead(x.team) + basketBlock(x.list, x.team) + '</div>').join("");
+    }
     html += "<p class='note'>Updated " + new Date().toLocaleTimeString() + (isLive(g) ? " · refreshes every 15s" : "") + "</p>";
     $("lineup").innerHTML = html;
   }).catch(() => {
@@ -859,6 +891,14 @@ function loadLineup() {
     $("events").innerHTML = "<p class='note'>Could not load the game details.</p>";
     $("lineup").innerHTML = "<p class='note'>Could not load players.</p>";
   });
+}
+
+function showStats(i) {
+  STATS_TEAM = i;
+  const w = $("statsw");
+  if (w) Array.prototype.forEach.call(w.children, (b, j) => b.classList.toggle("on", j === i));
+  const panes = document.querySelectorAll("#lineup .spane");
+  Array.prototype.forEach.call(panes, p => p.classList.toggle("on", Number(p.dataset.i) === i));
 }
 
 function loadTable() {
@@ -1029,6 +1069,7 @@ function teamHtml(past, future) {
 
 function openGame(i) {
   CUR = ALL[i];
+  STATS_TEAM = 0;
   clearInterval(timer);
   TEAM_SEQ++;
   const col = compColor(CUR);
