@@ -27,7 +27,7 @@ h3{font-size:13px;margin:14px 16px 4px;color:#bbb}
 .home{justify-content:flex-end;text-align:right}
 .away{justify-content:flex-start}
 .tlink{cursor:pointer}
-.team img,.player img,.pn img,.team-head img,.tb img,.goal img{width:20px;height:20px;flex:none}
+.team img,.player img,.pn img,.team-head img,.tb img,.goal img,.card-row img,.sub img{width:20px;height:20px;flex:none}
 .mid{font-weight:bold;text-align:center;min-width:52px}
 .livetag{color:#2ecc71;font-weight:bold;font-size:11px;margin-left:6px}
 table{width:calc(100% - 32px);margin:0 16px 4px;border-collapse:collapse;font-size:12px}
@@ -57,6 +57,15 @@ td:first-child,th:first-child{text-align:left}
 .num{color:#999;min-width:24px;display:inline-block}
 .goal{display:flex;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid #222;font-size:14px}
 .goal .min{color:#f5c542;font-weight:bold;min-width:40px}
+.gtxt{min-width:0}
+.ast{font-size:11px;color:#888;margin-top:2px}
+.card-row{display:flex;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid #222;font-size:14px}
+.card-row .min{color:#f5c542;font-weight:bold;min-width:40px}
+.rc{display:inline-block;width:10px;height:14px;background:#e33;border-radius:2px;flex:none}
+.sub{display:flex;align-items:flex-start;gap:8px;padding:8px 16px;border-bottom:1px solid #222;font-size:14px}
+.sub .min{color:#f5c542;font-weight:bold;min-width:40px;padding-top:1px}
+.sub .in{color:#2ecc71;font-weight:bold}
+.sub .out{color:#ff9d3c;font-weight:bold}
 .card{margin:12px 16px;padding:12px;background:#1b1b1b;border:1px solid #333;border-radius:8px;font-size:13px}
 .card table{margin:8px 0 0;width:100%}
 .card button{margin-top:8px;background:#333;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 10px}
@@ -525,29 +534,107 @@ function standingsHtml(d, cid) {
   return html || "<p class='note'>No table for this competition.</p>";
 }
 
-// ---------- Goals (soccer) and quarter scores (basketball) ----------
+// ---------- Football events: goals, red cards, substitutions ----------
+
+function evText(e) { return String((e.eventType && e.eventType.name) || e.name || e.typeName || e.type || ""); }
+function evMin(e) { const n = parseFloat(e.gameTime); return isNaN(n) ? 0 : n; }
+function evMinute(e) {
+  if (e.gameTimeDisplay) return e.gameTimeDisplay;
+  if (e.gameTime != null && e.gameTime !== "") return e.gameTime + "'";
+  return e.time || e.minute || "";
+}
+function sortByMinute(list) { return list.slice().sort((a, b) => evMin(a) - evMin(b)); }
+
+// Player id -> name, from the game roster (events carry only ids)
+function playerMap(gm) {
+  const map = {};
+  (gm.members || []).forEach(m => {
+    if (!m.name) return;
+    if (m.id != null) map[String(m.id)] = m.name;
+    if (m.athleteId != null) map[String(m.athleteId)] = m.name;
+  });
+  return map;
+}
+// Competitor id -> team (for logos)
+function teamMap(gm) {
+  const t = {};
+  if (gm.homeCompetitor) t[String(gm.homeCompetitor.id)] = gm.homeCompetitor;
+  if (gm.awayCompetitor) t[String(gm.awayCompetitor.id)] = gm.awayCompetitor;
+  return t;
+}
+function teamLogoFor(e, teams) {
+  const t = teams[String(e.competitorId)];
+  return t ? logo(t) : "";
+}
+
+// Field names are guesses until checked against the real feed
+const ASSIST_KEYS = ["assistPlayerId", "assistantPlayerId", "assistId", "assistantId", "secondaryPlayerId", "secondPlayerId", "relatedPlayerId"];
+const OUT_KEYS = ["playerOutId", "outPlayerId", "playerOffId", "relatedPlayerId", "secondaryPlayerId", "secondPlayerId"];
+
+function assistName(e, map) {
+  if (e.assistPlayer && e.assistPlayer.name) return e.assistPlayer.name;
+  if (e.assist && e.assist.name) return e.assist.name;
+  for (const k of ASSIST_KEYS) {
+    if (e[k] != null && String(e[k]) !== String(e.playerId) && map[String(e[k])]) return map[String(e[k])];
+  }
+  return "";
+}
 
 function goalsHtml(gm) {
-  const evs = gm.events || [];
-  const teams = { [gm.homeCompetitor && gm.homeCompetitor.id]: gm.homeCompetitor, [gm.awayCompetitor && gm.awayCompetitor.id]: gm.awayCompetitor };
-  // Events carry only a playerId; the name is on the game roster, keyed by member id or athleteId.
-  const byPlayer = {};
-  (gm.members || []).forEach(m => {
-    if (m.name) { byPlayer[String(m.id)] = m.name; if (m.athleteId != null) byPlayer[String(m.athleteId)] = m.name; }
-  });
-  const goals = evs.filter(e => {
-    const n = String((e.eventType && e.eventType.name) || e.name || e.typeName || e.type || "").toLowerCase();
-    return /goal/.test(n) && !/shootout|missed/.test(n);
-  });
+  const map = playerMap(gm), teams = teamMap(gm);
+  const goals = sortByMinute((gm.events || []).filter(e => /goal/i.test(evText(e)) && !/shootout|missed/i.test(evText(e))));
   if (!goals.length) return "<p class='note'>No goals.</p>";
   return goals.map(e => {
-    const min = e.gameTimeDisplay || (e.gameTime != null ? e.gameTime + "'" : (e.time || e.minute || ""));
-    const scorer = (e.player && e.player.name) || e.playerName || (e.athlete && e.athlete.name) || e.participantName || byPlayer[String(e.playerId)] || "?";
-    const tm = teams[e.competitorId] || {};
-    return '<div class="goal"><span class="min">' + esc(min) + '</span>' +
-      (tm.id ? logo(tm) : "") + '<span>' + esc(scorer) + '</span></div>';
+    const scorer = (e.player && e.player.name) || e.playerName || (e.athlete && e.athlete.name) ||
+      e.participantName || map[String(e.playerId)] || "?";
+    const ast = assistName(e, map);
+    return '<div class="goal"><span class="min">' + esc(evMinute(e)) + '</span>' + teamLogoFor(e, teams) +
+      '<div class="gtxt"><div>' + esc(scorer) + '</div>' +
+      (ast ? '<div class="ast">Assist: ' + esc(ast) + '</div>' : '') + '</div></div>';
   }).join("");
 }
+
+function redCardsHtml(gm) {
+  const map = playerMap(gm), teams = teamMap(gm);
+  const reds = sortByMinute((gm.events || []).filter(e => /red\s*card|sent\s*off|second\s*yellow/i.test(evText(e))));
+  if (!reds.length) return "<p class='note'>No red cards.</p>";
+  return reds.map(e => {
+    const name = (e.player && e.player.name) || e.playerName || map[String(e.playerId)] || "?";
+    return '<div class="card-row"><span class="min">' + esc(evMinute(e)) + '</span>' + teamLogoFor(e, teams) +
+      '<span class="rc"></span><span>' + esc(name) + '</span></div>';
+  }).join("");
+}
+
+// One substitution event can carry a pair (player on, player off) or a single player.
+function subLines(e, map) {
+  const t = evText(e);
+  const onName = (e.player && e.player.name) || map[String(e.playerId)] || "";
+  let outId = null;
+  for (const k of OUT_KEYS) {
+    if (e[k] != null && String(e[k]) !== String(e.playerId)) { outId = e[k]; break; }
+  }
+  const outName = (e.playerOut && e.playerOut.name) || (outId != null ? map[String(outId)] : "") || "";
+  if (outName) return [{ dir: "in", name: onName }, { dir: "out", name: outName }];
+  return [{ dir: /\bout\b/i.test(t) ? "out" : "in", name: onName }];
+}
+
+function subsHtml(gm) {
+  const map = playerMap(gm), teams = teamMap(gm);
+  const subs = sortByMinute((gm.events || []).filter(e => /substitut/i.test(evText(e))));
+  if (!subs.length) return "<p class='note'>No substitutions yet.</p>";
+  const unnamed = subs.every(e => !subLines(e, map).some(l => l.name));
+  const note = unnamed
+    ? "<p class='note'>Player names not found. Event fields: " + esc(Object.keys(subs[0]).join(", ")) + "</p>"
+    : "";
+  return note + subs.map(e => {
+    const body = subLines(e, map).map(l =>
+      '<div class="' + l.dir + '">' + (l.dir === "in" ? "▲ " : "▼ ") + esc(l.name || "?") + '</div>').join("");
+    return '<div class="sub"><span class="min">' + esc(evMinute(e)) + '</span>' + teamLogoFor(e, teams) +
+      '<div>' + body + '</div></div>';
+  }).join("");
+}
+
+// ---------- Basketball: quarter scores ----------
 
 function quartersHtml(gm) {
   const st = gm.stages || [];
@@ -641,47 +728,6 @@ function basketBlock(list, team) {
   return table + "<p class='note'>Per-player game stats aren't in the feed for this game yet. Showing the lineup.</p>";
 }
 
-// Football (soccer) box score. Same stats array as basketball but different type ids,
-// so match by name only: Minutes, Goals, Assists, Total Shots, Key Passes, pass accuracy
-// (the feed sends "23/27 (85%)") and the match rating the feed puts on member.ranking.
-const FBK = [
-  {k: "MIN", names: ["minutes", "min"]},
-  {k: "G", names: ["goals"]},
-  {k: "A", names: ["assists"]},
-  {k: "SH", names: ["total shots", "shots"]},
-  {k: "KP", names: ["key passes"]},
-  {k: "PAS%", names: ["passes completed"], fraction: true},
-  {k: "RTG", rating: true}
-];
-function fractionPct(v) {
-  const s = String(v);
-  const m = s.match(/\((\d+)%\)/);
-  if (m) return m[1] + "%";
-  const p = s.split("/");
-  if (p.length >= 2) {
-    const a = Number(p[0]), b = Number(String(p[1]).replace(/[^0-9.]/g, ""));
-    if (b) return Math.round(a / b * 100) + "%";
-  }
-  return s;
-}
-function fbStat(m, spec) {
-  if (spec.rating) {
-    const r = m && m.ranking;
-    return r != null && r !== "" && Number(r) > 0 ? String(r) : "-";
-  }
-  const v = statValue(m, spec);
-  if (v == null || v === "") return "-";
-  if (spec.fraction) return fractionPct(v);
-  return String(v);
-}
-function footballStatsBlock(list, team) {
-  const players = list.filter(m => Number(m.status) !== 4);
-  if (!players.length) return "";
-  const rows = players.map(m => '<tr><td class="pn">' + logo(team) + esc(m.name || "?") + '</td>' +
-    FBK.map(spec => "<td>" + esc(fbStat(m, spec)) + "</td>").join("") + "</tr>").join("");
-  return "<table><tr><th>Player</th>" + FBK.map(s => "<th>" + s.k + "</th>").join("") + "</tr>" + rows + "</table>";
-}
-
 function loadLineup() {
   const g = CUR;
   if (!g) return Promise.resolve();
@@ -690,7 +736,9 @@ function loadLineup() {
     const gm = j.game || {};
     let top = "";
     if (g._sport === 1) {
-      top += "<h2>Goals</h2>" + goalsHtml(gm);
+      top += "<h2>Goals</h2>" + goalsHtml(gm) +
+             "<h2>Red cards</h2>" + redCardsHtml(gm) +
+             "<h2>Substitutions</h2>" + subsHtml(gm);
     } else {
       const quarters = quartersHtml(gm);
       if (quarters) top += "<h2>Quarter scores</h2>" + quarters;
@@ -721,33 +769,17 @@ function loadLineup() {
     const sides = [gm.homeCompetitor, gm.awayCompetitor].filter(Boolean)
       .map(t => ({ team: t, list: lineupFor(t) }));
     if (!sides.length || !sides.some(x => x.list.length)) {
-      const empty = "<p class='note'>No players in this game yet.</p>";
-      $("lineup").innerHTML = empty;
-      if ($("fbstats")) $("fbstats").innerHTML = empty;
+      $("lineup").innerHTML = "<p class='note'>No players in this game yet.</p>";
       return;
     }
-    const stamp = "<p class='note'>Updated " + new Date().toLocaleTimeString() + (isLive(g) ? " · refreshes every 15s" : "") + "</p>";
     let html = "";
-    let statsHtml = "";
-    let anyStats = false;
     sides.forEach(x => {
       const t = x.team, list = x.list;
-      if (hasStatsIn(list)) anyStats = true;
-      const head = '<div class="team-head tlink" data-id="' + esc(t.id) + '" data-sport="' + g._sport +
+      html += '<div class="team-head tlink" data-id="' + esc(t.id) + '" data-sport="' + g._sport +
         '" data-name="' + esc(t.name) + '" onclick="openTeamFromEl(this)">' + logo(t) + '<span>' + esc(t.name) + '</span></div>';
-      if (g._sport === 1) {
-        statsHtml += head + footballStatsBlock(list, t);
-        html += head + soccerBlock(list, t);
-      } else {
-        html += head + basketBlock(list, t);
-      }
+      html += g._sport === 1 ? soccerBlock(list, t) : basketBlock(list, t);
     });
-    const fb = $("fbstats");
-    if (fb) {
-      fb.innerHTML = anyStats ? statsHtml + stamp : "<p class='note'>Per-player game stats aren't in the feed for this game yet.</p>";
-    } else if (anyStats) {
-      html += stamp;
-    }
+    html += "<p class='note'>Updated " + new Date().toLocaleTimeString() + (isLive(g) ? " · refreshes every 15s" : "") + "</p>";
     $("lineup").innerHTML = html;
   }).catch(() => {
     if (CUR !== g) return;
@@ -935,7 +967,6 @@ function openGame(i) {
   $("ptitle").textContent = CUR.homeCompetitor.name + " - " + CUR.awayCompetitor.name;
   $("pbody").innerHTML = '<div id="pstats"></div>' +
     '<div id="events">Loading...</div>' +
-    (CUR._sport === 1 ? '<h2>Player stats</h2><div id="fbstats">Loading...</div>' : '') +
     '<h2>' + (CUR._sport === 1 ? "Lineups" : "Player stats") + '</h2>' +
     '<div id="lineup">Loading...</div>' +
     '<h2>Table: ' + esc(CUR.competitionDisplayName) + '</h2>' +
