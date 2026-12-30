@@ -206,6 +206,8 @@ const COMP_EXCLUDE = /FIBA|Eurocup|NCAA|G League|Women|Femen|Feminin|\bU\d{2}\b|
 // Competitions Gal follows that COMP_EXCLUDE would otherwise drop: EuroCup (329) and the
 // Basketball Champions League (6391, shown as "FIBA Champions League - Group X").
 const COMP_ALLOW_IDS = [329, 6391];
+// NCAA is not wanted at all: no games (COMP_EXCLUDE) and no table either.
+const NO_TABLE_IDS = [7630, 7930];
 function compBlocked(name, id) {
   if (COMP_ALLOW_IDS.indexOf(Number(id)) >= 0) return false;
   return COMP_EXCLUDE.test(name || "");
@@ -974,6 +976,10 @@ function showStats(i) {
 function loadTable() {
   const g = CUR;
   if (!g) return Promise.resolve();
+  if (NO_TABLE_IDS.indexOf(Number(g.competitionId)) >= 0 || compBlocked(g.competitionDisplayName, g.competitionId)) {
+    $("table").innerHTML = "<p class='note'>No table for this competition.</p>";
+    return Promise.resolve();
+  }
   return getJson(API + "standings/?" + Q + "&competitions=" + g.competitionId + "&withSeasons=true")
     .then(d => { if (CUR === g) $("table").innerHTML = standingsHtml(d, g.competitionId); })
     .catch(() => { if (CUR === g) $("table").innerHTML = "<p class='note'>Could not load the table.</p>"; });
