@@ -72,6 +72,12 @@ td:first-child,th:first-child{text-align:left}
 .note{padding:0 16px;font-size:12px;color:#999}
 .qtable{width:calc(100% - 32px);margin:0 16px 10px;border-collapse:collapse;font-size:13px}
 .qtable th,.qtable td{padding:6px 4px;text-align:center;border-bottom:1px solid #222}
+.qs{width:calc(100% - 32px);margin:0 16px 10px;border-collapse:collapse;font-size:13px;table-layout:fixed}
+.qs th,.qs td{padding:6px 2px;text-align:center;border-bottom:1px solid #222}
+.qs th.tn,.qs td.tn{text-align:left;width:34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:4px}
+.qs td.tn img{width:16px;height:16px;vertical-align:middle;margin-right:5px}
+.qs td.tn span{vertical-align:middle}
+.qs .tot{font-weight:bold;border-left:1px solid #333}
 .tmode{background:#333;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 10px;margin-right:8px;font-size:13px}
 .trow{padding:9px 16px;border-bottom:1px solid #222;font-size:13px}
 .trow .when{font-size:11px;color:#aaa;text-align:center;margin-bottom:4px}
@@ -675,19 +681,48 @@ function subsHtml(gm) {
 
 // ---------- Basketball: quarter scores ----------
 
+function periodLabel(s) {
+  const name = String(s.name || s.stageName || "").trim(), short = String(s.shortName || "").trim();
+  let m = name.match(/(\d)\s*(?:st|nd|rd|th)?\s*half/i);
+  if (m) return "H" + m[1];
+  m = (name + " " + short).match(/(?:^|[^a-z])q\s*([1-9])/i);
+  if (m) return "Q" + m[1];
+  if (/overtime|\bot\b/i.test(name + " " + short)) {
+    m = (name + " " + short).match(/([1-9])\s*(?:ot|overtime)|ot\s*([1-9])/i);
+    const n = m ? (m[1] || m[2]) : null;
+    return n && n !== "1" ? "OT" + n : "OT";
+  }
+  return short || name;
+}
+// Period scores run left to right, one row per team, with the running/final total at the end.
 function quartersHtml(gm) {
   const st = gm.stages || [];
-  const rows = st.map(s => {
-    const name = s.name || s.stageName || s.shortName || "";
-    const hs = s.homeScore != null ? s.homeScore : (s.homeCompetitorScore != null ? s.homeCompetitorScore : (s.homeCompetitor && s.homeCompetitor.score));
-    const as = s.awayScore != null ? s.awayScore : (s.awayCompetitorScore != null ? s.awayCompetitorScore : (s.awayCompetitor && s.awayCompetitor.score));
-    return { name, hs, as };
-  }).filter(r => r.hs != null && r.as != null && Number(r.hs) >= 0 && Number(r.as) >= 0 && !/^(current score|total)$/i.test(r.name));
-  if (!rows.length) return "";
-  const body = rows.map(r =>
-    "<tr><td>" + esc(r.name) + "</td><td>" + esc(r.hs) + "</td><td>" + esc(r.as) + "</td></tr>").join("");
-  return "<table class='qtable'><tr><th>Period</th><th>" + esc(gm.homeCompetitor.name) + "</th><th>" +
-    esc(gm.awayCompetitor.name) + "</th></tr>" + body + "</table>";
+  const num = v => (v == null || v === "" ? null : Number(v));
+  const periods = [];
+  let total = null;
+  st.forEach(s => {
+    const hs = s.homeCompetitorScore != null ? s.homeCompetitorScore : (s.homeScore != null ? s.homeScore : (s.homeCompetitor && s.homeCompetitor.score));
+    const as = s.awayCompetitorScore != null ? s.awayCompetitorScore : (s.awayScore != null ? s.awayScore : (s.awayCompetitor && s.awayCompetitor.score));
+    const name = String(s.name || s.stageName || s.shortName || "").trim();
+    if (/^(current score|total|score)$/i.test(name)) { total = { h: num(hs), a: num(as) }; return; }
+    periods.push({ label: periodLabel(s), h: num(hs), a: num(as) });
+  });
+  if (!periods.length) return "";
+  const home = gm.homeCompetitor || {}, away = gm.awayCompetitor || {};
+  const cell = v => (v == null || v < 0 ? "-" : String(v));
+  const sum = k => periods.reduce((t, p) => t + (p[k] != null && p[k] > 0 ? p[k] : 0), 0);
+  const pick = (t, key) => {
+    if (t && t[key] != null && t[key] >= 0) return t[key];
+    const sc = num((key === "h" ? home : away).score);
+    return sc != null && sc >= 0 ? sc : sum(key);
+  };
+  const hTot = pick(total, "h"), aTot = pick(total, "a");
+  const head = "<tr><th class='tn'></th>" + periods.map(p => "<th>" + esc(p.label) + "</th>").join("") + "<th class='tot'>T</th></tr>";
+  const row = (t, key, tot) => "<tr><td class='tn'>" + logo(t) + "<span>" + esc(t.shortName || t.name || "") + "</span></td>" +
+    periods.map(p => "<td>" + cell(p[key]) + "</td>").join("") + "<td class='tot'>" + esc(tot) + "</td></tr>";
+  const halves = periods.some(p => /^H\d$/.test(p.label));
+  return "<h2>" + (halves ? "Half scores" : "Quarter scores") + "</h2>" +
+    "<table class='qs'>" + head + row(home, "h", hTot) + row(away, "a", aTot) + "</table>";
 }
 
 // ---------- Players, lineups, basketball stats ----------
@@ -779,8 +814,7 @@ function loadLineup() {
              "<h2>Red cards</h2>" + redCardsHtml(gm) +
              "<h2>Substitutions</h2>" + subsHtml(gm);
     } else {
-      const quarters = quartersHtml(gm);
-      if (quarters) top += "<h2>Quarter scores</h2>" + quarters;
+      top += quartersHtml(gm);
     }
     $("events").innerHTML = top;
 
