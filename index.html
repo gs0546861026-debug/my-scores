@@ -509,6 +509,24 @@ function fmt(v) {
   if (v && typeof v === "object") return v.result || v.name || "";
   return v == null ? "" : v;
 }
+function inkFor(hex) {
+  const h = String(hex || "").replace("#", "");
+  if (h.length < 6) return "#fff";
+  const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? "#111" : "#fff";
+}
+// "1-4", "5", "18-20": positions earning the same thing, squeezed into one label
+function posRanges(list) {
+  const p = list.slice().sort((a, b) => a - b);
+  const out = [];
+  for (let i = 0; i < p.length; i++) {
+    let j = i;
+    while (j + 1 < p.length && p[j + 1] === p[j] + 1) j++;
+    out.push(j > i ? p[i] + "-" + p[j] : String(p[i]));
+    i = j;
+  }
+  return out.join(", ");
+}
 function zoneText(z) {
   const p = z.pos.slice().sort((a, b) => a - b);
   return p.length > 1 ? p[0] + "-" + p[p.length - 1] : String(p[0]);
@@ -536,6 +554,9 @@ function standingsHtml(d, cid) {
   let html = "";
   (d.standings || []).forEach(st => {
     const headers = (st.headers || []).filter(h => h.key !== "nextMatch");
+    // The feed states what each position earns this season (Champions League, play-off, relegation...).
+    let dests = {};
+    (st.destinations || []).forEach(x => { if (x && x.num != null) dests[x.num] = x; });
     const K = { p: "gamePlayed", w: "gamesWon", d: "gamesEven", l: "gamesLost", pts: "points" };
     const has = k => headers.some(h => h.key === K[k]);
 
@@ -551,7 +572,7 @@ function standingsHtml(d, cid) {
         if (has("d"))   vals[K.d]   = num(vals[K.d]) + o.d;
         if (has("pts")) vals[K.pts] = num(vals[K.pts]) + o.pts;
       }
-      return { c, vals, adjusted: !!o, origIndex: i, groupNum: row.groupNum };
+      return { c, vals, adjusted: !!o, origIndex: i, groupNum: row.groupNum, dest: row.destinationNum };
     });
 
     if (rows.some(r => r.adjusted) && has("pts")) {
@@ -561,16 +582,31 @@ function standingsHtml(d, cid) {
         a.origIndex - b.origIndex);
     }
 
+    // Winner League: the feed marks 1-8 as "Playoff" and leaves 9-10 blank, but this season the top 6
+    // go to the playoffs, 7-10 to the play-in and 11-14 to the play-out (last two relegated).
+    if (Number(cid) === 47 && rows.length > 10) {
+      dests = {
+        1: { num: 1, name: "Playoff", color: "#AB2CF5" },
+        2: { num: 2, name: "Play-in", color: "#03A9F4" },
+        3: { num: 3, name: "Play-out (bottom two relegated)", color: "#C84101" }
+      };
+      rows.forEach(r => { const p = r.origIndex + 1; r.dest = p <= 6 ? 1 : p <= 10 ? 2 : 3; });
+    }
+
     const oneTable = (list, title) => {
       let out = "<h2>" + esc(title) + "</h2><table><tr><th>#</th><th>Team</th>" +
         headers.map(h => "<th>" + esc(h.name) + "</th>").join("") + "</tr>";
+      const used = {};
       list.forEach((r, idx) => {
         const cells = headers.map(h => {
           if (h.key === "recentForm") return "<td>" + formHtml(r.vals[h.key]) + "</td>";
           return "<td>" + esc(fmt(r.vals[h.key])) + "</td>";
         }).join("");
-        const z = zoneFor(idx + 1);
-        const posStyle = z ? ' style="background:' + z.bg + ';color:' + z.fg + '"' : "";
+        const d = dests[r.dest];
+        const z = d ? null : zoneFor(idx + 1);
+        const posStyle = d ? ' style="background:' + d.color + ';color:' + inkFor(d.color) + '"'
+          : z ? ' style="background:' + z.bg + ';color:' + z.fg + '"' : "";
+        if (d) (used[r.dest] = used[r.dest] || []).push(idx + 1);
         const lr = liveRes[r.c.id];
         const liveTag = lr ? ' <span class="lscore ' + lr.cls + '">' + esc(lr.text) + '</span>' : "";
         out += '<tr><td class="pos"' + posStyle + '>' + (idx + 1) + "</td>" +
@@ -578,10 +614,20 @@ function standingsHtml(d, cid) {
           '" onclick="openTeamFromEl(this)">' + (r.c.id ? logo(r.c) : "") + esc(r.c.name || "") + liveTag + "</td>" +
           cells + "</tr>";
       });
-      return out + "</table>";
+      out += "</table>";
+      const keys = Object.keys(used);
+      if (keys.length) {
+        out += '<div class="legend">' + keys.map(k => {
+          const d = dests[k];
+          return '<span><span class="sw" style="background:' + d.color + '"></span>' + esc(d.name) + " (" + posRanges(used[k]) + ")</span>";
+        }).join("") + "</div>";
+      }
+      return out;
     };
     // NBA and the EuroCup really hold several tables: one per conference / group, each numbered from 1.
-    if (SPLIT_GROUPS.indexOf(Number(cid)) >= 0 && rows.some(r => r.groupNum != null)) {
+    const gnums = {};
+    rows.forEach(r => { if (r.groupNum != null) gnums[r.groupNum] = 1; });
+    if ((SPLIT_GROUPS.indexOf(Number(cid)) >= 0 || Object.keys(gnums).length > 1) && rows.some(r => r.groupNum != null)) {
       const groups = (st.groups || []).filter(g => rows.some(r => Number(r.groupNum) === Number(g.num)));
       if (groups.length) {
         groups.forEach(g => {
@@ -596,7 +642,7 @@ function standingsHtml(d, cid) {
     }
   });
 
-  if (zones.length) {
+  if (zones.length && !(d.standings || []).some(st => (st.destinations || []).length)) {
     html += '<div class="legend">' + zones.map(z =>
       '<span><span class="sw" style="background:' + z.bg + '"></span>' + esc(z.label) + ' (' + zoneText(z) + ')</span>'
     ).join("") + "</div>";
