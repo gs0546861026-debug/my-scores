@@ -377,7 +377,8 @@ function loadGames() {
 function render() {
   const now = new Date();
   const today = isoDay(now);
-  const list = ALL.filter(g => gameVisible(g) && (SHOW_PAST || g.startTime.slice(0, 10) >= today));
+  const yesterday = isoDay(new Date(now.getTime() - 86400000));
+  const list = ALL.filter(g => gameVisible(g) && (SHOW_PAST || g.startTime.slice(0, 10) >= yesterday));
   const byDay = {};
   list.forEach(g => { const k = g.startTime.slice(0, 10); (byDay[k] = byDay[k] || []).push(g); });
 
@@ -721,7 +722,7 @@ function basketBlock(list, team) {
   const players = list.filter(m => Number(m.status) !== 4);
   if (!players.length) return "<p class='note'>No players.</p>";
   const keys = BK.map(s => s.k);
-  const rows = players.map(m => '<tr><td class="pn">' + logo(team) + esc(m.name || "?") + '</td>' +
+  const rows = players.map(m => '<tr><td class="pn">' + logo(team) + (m.jerseyNumber > 0 ? '<span class="num">' + esc(m.jerseyNumber) + '</span>' : '') + esc(m.name || "?") + '</td>' +
     BK.map(spec => "<td>" + esc(bStat(m, spec)) + "</td>").join("") + "</tr>").join("");
   const table = "<table><tr><th>Player</th>" + keys.map(k => "<th>" + k + "</th>").join("") + "</tr>" + rows + "</table>";
   if (hasStatsIn(players)) return table;

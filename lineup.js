@@ -33,7 +33,7 @@ function kind(e) {
 function football(gm) {
   const names = {}, marks = {};
   const members = gm.members || [];
-  members.forEach(m => { names[m.id] = m.name; if (m.athleteId) names[m.athleteId] = m.name; });
+  members.forEach(m => { const n = (m.jerseyNumber > 0 ? "#" + m.jerseyNumber + " " : "") + m.name; names[m.id] = n; if (m.athleteId) names[m.athleteId] = n; });
   const key = id => { const m = members.find(x => x.id == id || x.athleteId == id); return m ? m.id : id; };
   const mark = (id, html) => { if (id != null) marks[key(id)] = (marks[key(id)] || "") + "<span>" + html + "</span>"; };
   const teams = [gm.homeCompetitor, gm.awayCompetitor];
