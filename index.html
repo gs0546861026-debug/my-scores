@@ -79,6 +79,10 @@ td:first-child,th:first-child{text-align:left}
 .row select{margin-left:auto;background:#222;color:#eee;border:1px solid #444;border-radius:6px;padding:4px}
 .row input{width:18px;height:18px}
 .hint{padding:8px 16px;font-size:12px;color:#999}
+#games{padding-bottom:74px}
+#todaybtn{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:20;display:none;align-items:center;gap:6px;background:#b00;color:#fff;border:0;border-radius:22px;padding:10px 15px;font:inherit;font-size:13px;font-weight:bold;box-shadow:0 3px 10px rgba(0,0,0,.55);cursor:pointer}
+#todaybtn.on{display:flex}
+#todaybtn svg{width:15px;height:15px}
 </style>
 </head>
 <body>
@@ -90,6 +94,7 @@ td:first-child,th:first-child{text-align:left}
   </span>
 </div>
 <div id="games"></div>
+<button id="todaybtn" onclick="goToday()" aria-label="Back to today" title="Back to today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6 12l6-6 6 6" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Today</span></button>
 
 <div id="panel">
   <header id="phead">
@@ -184,8 +189,15 @@ const ZONES = {
 };
 
 // Cayes excluded: Juventus des Cayes (Haiti) is not the Italian club
-const TEAM_EXCLUDE = /\(W\)|\bW\b|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve|Inter Miami|Blue|NCAA|G League|Cayes/i;
+const TEAM_EXCLUDE = /\(W\)|\bW\b|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve|Next Gen|Castilla|Inter Miami|Blue|NCAA|G League|Cayes/i;
 const COMP_EXCLUDE = /FIBA|Eurocup|NCAA|G League|Women|Femen|Feminin|\bU\d{2}\b|Youth|Reserve/i;
+// Competitions Gal follows that COMP_EXCLUDE would otherwise drop: EuroCup (329) and the
+// Basketball Champions League (6391, shown as "FIBA Champions League - Group X").
+const COMP_ALLOW_IDS = [329, 6391];
+function compBlocked(name, id) {
+  if (COMP_ALLOW_IDS.indexOf(Number(id)) >= 0) return false;
+  return COMP_EXCLUDE.test(name || "");
+}
 
 const DAYS_BACK = 7, DAYS_FORWARD = 7;
 const LIVE_MINUTES = 180;
@@ -228,7 +240,7 @@ function compDefault(g) {
 }
 function gameVisible(g) {
   const h = g.homeCompetitor.name, a = g.awayCompetitor.name;
-  if (COMP_EXCLUDE.test(g.competitionDisplayName || "")) return false;
+  if (compBlocked(g.competitionDisplayName, g.competitionId)) return false;
   if (TEAM_EXCLUDE.test(h) || TEAM_EXCLUDE.test(a)) return false;
   const mode = SETTINGS.comp[g.competitionId] || "auto";
   if (mode === "hide") return false;
@@ -366,7 +378,7 @@ function loadGames() {
     COMPS = {};
     ALL.forEach(g => {
       const name = g.competitionDisplayName || "";
-      if (!COMP_EXCLUDE.test(name)) COMPS[g.competitionId] = { name, sport: g._sport };
+      if (!compBlocked(name, g.competitionId)) COMPS[g.competitionId] = { name, sport: g._sport };
     });
 
     render();
@@ -385,7 +397,7 @@ function render() {
   let html = "";
   Object.keys(byDay).forEach(day => {
     const d = new Date(day + "T12:00:00");
-    html += "<h2>" + d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" }) + "</h2>";
+    html += '<h2 id="day-' + day + '">' + d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" }) + "</h2>";
     let prev = null;
     byDay[day].forEach(g => {
       if (prev && prev.competitionId !== g.competitionId) html += '<div class="gap"></div>';
@@ -407,7 +419,33 @@ function render() {
     });
   });
   $("games").innerHTML = html || "<p class='note' style='padding:16px'>No games in this window.</p>";
+  updateTodayBtn();
 }
+
+// Floating "Today" button: shown when today's games are off screen (e.g. while browsing past days).
+function updateTodayBtn() {
+  const b = $("todaybtn");
+  if (!b) return;
+  if (CUR) { b.classList.remove("on"); return; }  // a game panel has its own back arrow
+  const sec = document.getElementById("day-" + isoDay(new Date()));
+  if (!sec) { b.classList.remove("on"); return; }
+  // today's block runs from its heading to the next day's heading
+  let top = sec.getBoundingClientRect().top, bottom = top;
+  for (let el = sec.nextElementSibling; el && el.tagName !== "H2"; el = el.nextElementSibling) {
+    bottom = Math.max(bottom, el.getBoundingClientRect().bottom);
+  }
+  b.classList.toggle("on", bottom < 40 || top > window.innerHeight - 40);
+}
+function goToday() {
+  if (CUR) closePanel();
+  if (SHOW_PAST) { SHOW_PAST = false; $("toggle").textContent = "Show past 7 days"; render(); }
+  const sec = document.getElementById("day-" + isoDay(new Date()));
+  if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+  else window.scrollTo({ top: 0, behavior: "smooth" });
+  setTimeout(updateTodayBtn, 500);
+}
+window.addEventListener("scroll", updateTodayBtn, { passive: true });
+window.addEventListener("resize", updateTodayBtn);
 
 function toggleView() {
   SHOW_PAST = !SHOW_PAST;
@@ -854,7 +892,7 @@ async function scanDays(sport, teamId, dates) {
   for (let i = 0; i < dates.length; i += 14) {
     const chunk = await Promise.all(dates.slice(i, i + 14).map(d => dayGames(sport, d)));
     chunk.forEach(list => list.forEach(g => {
-      if (involves(g, teamId) && !COMP_EXCLUDE.test(g.competitionDisplayName || "")) out.push(g);
+      if (involves(g, teamId) && !compBlocked(g.competitionDisplayName, g.competitionId)) out.push(g);
     }));
   }
   return out;
@@ -972,6 +1010,7 @@ function openGame(i) {
     '<div id="lineup">Loading...</div>' +
     '<h2>Table: ' + esc(CUR.competitionDisplayName) + '</h2>' +
     '<div id="table">Loading...</div>';
+  updateTodayBtn();
   loadLineup();
   loadTable();
   timer = setInterval(() => { loadLineup(); loadTable(); }, isLive(CUR) ? 15000 : 60000);
@@ -983,6 +1022,7 @@ function closePanel() {
   TEAM_CTX = null;
   TEAM_SEQ++;
   $("panel").style.display = "none";
+  updateTodayBtn();
 }
 
 loadGames().catch(e => setStatus("Error: " + e.message));
