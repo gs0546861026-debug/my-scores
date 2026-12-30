@@ -530,17 +530,19 @@ function standingsHtml(d, cid) {
 function goalsHtml(gm) {
   const evs = gm.events || [];
   const teams = { [gm.homeCompetitor && gm.homeCompetitor.id]: gm.homeCompetitor, [gm.awayCompetitor && gm.awayCompetitor.id]: gm.awayCompetitor };
+  // Events carry only a playerId; the name is on the game roster, keyed by member id or athleteId.
+  const byPlayer = {};
+  (gm.members || []).forEach(m => {
+    if (m.name) { byPlayer[String(m.id)] = m.name; if (m.athleteId != null) byPlayer[String(m.athleteId)] = m.name; }
+  });
   const goals = evs.filter(e => {
     const n = String((e.eventType && e.eventType.name) || e.name || e.typeName || e.type || "").toLowerCase();
     return /goal/.test(n) && !/shootout|missed/.test(n);
   });
-  if (!goals.length) {
-    const keys = evs[0] ? Object.keys(evs[0]).join(", ") : "none";
-    return "<p class='note'>No goal events found in the feed. Event fields: " + esc(keys) + "</p>";
-  }
+  if (!goals.length) return "<p class='note'>No goals.</p>";
   return goals.map(e => {
-    const min = e.gameTime != null ? e.gameTime + "'" : (e.time || e.minute || "");
-    const scorer = (e.player && e.player.name) || e.playerName || (e.athlete && e.athlete.name) || e.participantName || "?";
+    const min = e.gameTimeDisplay || (e.gameTime != null ? e.gameTime + "'" : (e.time || e.minute || ""));
+    const scorer = (e.player && e.player.name) || e.playerName || (e.athlete && e.athlete.name) || e.participantName || byPlayer[String(e.playerId)] || "?";
     const tm = teams[e.competitorId] || {};
     return '<div class="goal"><span class="min">' + esc(min) + '</span>' +
       (tm.id ? logo(tm) : "") + '<span>' + esc(scorer) + '</span></div>';
@@ -551,14 +553,11 @@ function quartersHtml(gm) {
   const st = gm.stages || [];
   const rows = st.map(s => {
     const name = s.name || s.stageName || s.shortName || "";
-    const hs = s.homeScore != null ? s.homeScore : (s.homeCompetitor && s.homeCompetitor.score);
-    const as = s.awayScore != null ? s.awayScore : (s.awayCompetitor && s.awayCompetitor.score);
+    const hs = s.homeScore != null ? s.homeScore : (s.homeCompetitorScore != null ? s.homeCompetitorScore : (s.homeCompetitor && s.homeCompetitor.score));
+    const as = s.awayScore != null ? s.awayScore : (s.awayCompetitorScore != null ? s.awayCompetitorScore : (s.awayCompetitor && s.awayCompetitor.score));
     return { name, hs, as };
-  }).filter(r => r.hs != null && r.as != null);
-  if (!rows.length) {
-    const keys = st[0] ? Object.keys(st[0]).join(", ") : "none";
-    return "<p class='note'>Quarter scores not found in the feed. Stage fields: " + esc(keys) + "</p>";
-  }
+  }).filter(r => r.hs != null && r.as != null && Number(r.hs) >= 0 && Number(r.as) >= 0 && !/^(current score|total)$/i.test(r.name));
+  if (!rows.length) return "";
   const body = rows.map(r =>
     "<tr><td>" + esc(r.name) + "</td><td>" + esc(r.hs) + "</td><td>" + esc(r.as) + "</td></tr>").join("");
   return "<table class='qtable'><tr><th>Period</th><th>" + esc(gm.homeCompetitor.name) + "</th><th>" +
@@ -567,8 +566,12 @@ function quartersHtml(gm) {
 
 // ---------- Players, lineups, basketball stats ----------
 
-function isStarter(m) { return m.isStarter === true || m.starter === true || m.lineupStatus === 1 || m.lineType === 1; }
-function hasFlag(m) { return ["isStarter", "starter", "lineupStatus", "lineType"].some(k => k in m); }
+function isStarter(m) {
+  if (m.isStarter === true || m.starter === true || m.lineupStatus === 1 || m.lineType === 1) return true;
+  if (Number(m.status) === 1) return true;
+  return /^starting$/i.test(String(m.statusText || ""));
+}
+function hasFlag(m) { return ["isStarter", "starter", "lineupStatus", "lineType", "status", "statusText"].some(k => k in m); }
 
 function playerRows(list, team) {
   if (!list.length) return "<p class='note'>None.</p>";
@@ -586,53 +589,165 @@ function soccerBlock(list, team) {
          "<h3>Substitutes</h3>" + playerRows(list.filter(m => !isStarter(m)), team);
 }
 
-const BK = {
-  "MIN": ["minutes", "min", "minutesplayed"],
-  "PTS": ["points", "pts"],
-  "REB": ["rebounds", "reb", "totalrebounds", "rebs"],
-  "AST": ["assists", "ast"],
-  "FG%": ["fieldgoalspercentage", "fieldgoalpercentage", "fgpercentage", "fg%"],
-  "FT%": ["freethrowspercentage", "freethrowpercentage", "ftpercentage", "ft%"]
-};
-function bStat(m, keys) {
-  for (const s of (m.stats || [])) {
-    const n = String(s.name || s.shortName || s.typeId || "").toLowerCase();
-    if (keys.indexOf(n) >= 0) return s.value != null ? s.value : "-";
+// Box-score stats come from <competitor>.lineups.members[].stats as
+// [{type, name, shortName, value}], not from game.members (the roster).
+// Match by stat name first, then by 365scores type id; percentages are derived
+// from the "made/attempted" strings the feed sends for FG and FT.
+const BK = [
+  {k: "MIN", names: ["minutes", "min"], types: [1]},
+  {k: "PTS", names: ["points", "pts"], types: [2]},
+  {k: "REB", names: ["rebounds", "reb", "total rebounds"], types: [17]},
+  {k: "AST", names: ["assists", "ast"], types: [18]},
+  {k: "FG%", names: ["field goals", "fg"], types: [5], pct: true},
+  {k: "FT%", names: ["free throws", "ft"], types: [13], pct: true}
+];
+function statValue(m, spec) {
+  const stats = m && m.stats;
+  if (!stats) return null;
+  if (Array.isArray(stats)) {
+    const names = spec.names || [], types = spec.types || [];
+    const hit = stats.find(s => s && names.indexOf(String(s.name || s.shortName || "").toLowerCase()) >= 0) ||
+                stats.find(s => s && types.indexOf(Number(s.type != null ? s.type : s.typeId)) >= 0);
+    return hit ? hit.value : null;
   }
-  return "-";
+  for (const k of spec.names) if (stats[k] != null) return stats[k];
+  return null;
+}
+function bStat(m, spec) {
+  const v = statValue(m, spec);
+  if (v == null || v === "") return "-";
+  if (spec.pct) {
+    const p = String(v).split("/");
+    if (p.length === 2) {
+      const made = Number(p[0]), att = Number(p[1]);
+      if (!att) return "-";
+      return Math.round(made / att * 100) + "%";
+    }
+    return String(v);
+  }
+  return String(v);
+}
+function hasStatsIn(list) {
+  return list.some(m => Array.isArray(m.stats) && m.stats.some(s => s && s.value != null && s.value !== ""));
 }
 function basketBlock(list, team) {
-  if (!list.length) return "<p class='note'>No players.</p>";
-  const keys = Object.keys(BK);
-  const rows = list.map(m => '<tr><td class="pn">' + logo(team) + esc(m.name || "?") + '</td>' +
-    keys.map(k => "<td>" + esc(bStat(m, BK[k])) + "</td>").join("") + "</tr>").join("");
-  return "<table><tr><th>Player</th>" + keys.map(k => "<th>" + k + "</th>").join("") + "</tr>" + rows + "</table>" +
-    "<p class='note'>Per-player game stats aren't in the free feed. Showing the roster.</p>";
+  const players = list.filter(m => Number(m.status) !== 4);
+  if (!players.length) return "<p class='note'>No players.</p>";
+  const keys = BK.map(s => s.k);
+  const rows = players.map(m => '<tr><td class="pn">' + logo(team) + esc(m.name || "?") + '</td>' +
+    BK.map(spec => "<td>" + esc(bStat(m, spec)) + "</td>").join("") + "</tr>").join("");
+  const table = "<table><tr><th>Player</th>" + keys.map(k => "<th>" + k + "</th>").join("") + "</tr>" + rows + "</table>";
+  if (hasStatsIn(players)) return table;
+  return table + "<p class='note'>Per-player game stats aren't in the feed for this game yet. Showing the lineup.</p>";
+}
+
+// Football (soccer) box score. Same stats array as basketball but different type ids,
+// so match by name only: Minutes, Goals, Assists, Total Shots, Key Passes, pass accuracy
+// (the feed sends "23/27 (85%)") and the match rating the feed puts on member.ranking.
+const FBK = [
+  {k: "MIN", names: ["minutes", "min"]},
+  {k: "G", names: ["goals"]},
+  {k: "A", names: ["assists"]},
+  {k: "SH", names: ["total shots", "shots"]},
+  {k: "KP", names: ["key passes"]},
+  {k: "PAS%", names: ["passes completed"], fraction: true},
+  {k: "RTG", rating: true}
+];
+function fractionPct(v) {
+  const s = String(v);
+  const m = s.match(/\((\d+)%\)/);
+  if (m) return m[1] + "%";
+  const p = s.split("/");
+  if (p.length >= 2) {
+    const a = Number(p[0]), b = Number(String(p[1]).replace(/[^0-9.]/g, ""));
+    if (b) return Math.round(a / b * 100) + "%";
+  }
+  return s;
+}
+function fbStat(m, spec) {
+  if (spec.rating) {
+    const r = m && m.ranking;
+    return r != null && r !== "" && Number(r) > 0 ? String(r) : "-";
+  }
+  const v = statValue(m, spec);
+  if (v == null || v === "") return "-";
+  if (spec.fraction) return fractionPct(v);
+  return String(v);
+}
+function footballStatsBlock(list, team) {
+  const players = list.filter(m => Number(m.status) !== 4);
+  if (!players.length) return "";
+  const rows = players.map(m => '<tr><td class="pn">' + logo(team) + esc(m.name || "?") + '</td>' +
+    FBK.map(spec => "<td>" + esc(fbStat(m, spec)) + "</td>").join("") + "</tr>").join("");
+  return "<table><tr><th>Player</th>" + FBK.map(s => "<th>" + s.k + "</th>").join("") + "</tr>" + rows + "</table>";
 }
 
 function loadLineup() {
   const g = CUR;
   if (!g) return Promise.resolve();
-  return getJson(API + "game/?" + Q + "&gameId=" + g.id).then(j => {
+  return getJson(API + "game/?" + Q + "&gameId=" + g.id + "&withStats=true").then(j => {
     if (CUR !== g) return;
     const gm = j.game || {};
     let top = "";
     if (g._sport === 1) {
       top += "<h2>Goals</h2>" + goalsHtml(gm);
     } else {
-      top += "<h2>Quarter scores</h2>" + quartersHtml(gm);
+      const quarters = quartersHtml(gm);
+      if (quarters) top += "<h2>Quarter scores</h2>" + quarters;
     }
     $("events").innerHTML = top;
 
     const members = gm.members || [];
-    if (!members.length) { $("lineup").innerHTML = "<p class='note'>No players in this game yet.</p>"; return; }
+    const byId = {};
+    members.forEach(m => { byId[String(m.id)] = m; });
+    // A competitor's own lineups.members carries the per-player stats; the roster in
+    // game.members carries the name and jersey. Join them by member id.
+    function lineupFor(t) {
+      const lu = t && t.lineups && Array.isArray(t.lineups.members) && t.lineups.members.length ? t.lineups.members : null;
+      const rosterList = members.filter(m => String(m.competitorId) === String(t.id));
+      // Before tip-off the feed's lineup holds only injured/doubtful players, so use it
+      // only when it carries stats or a real starting/bench list; otherwise show the roster.
+      const usable = !!lu && (hasStatsIn(lu) || lu.some(m => Number(m.status) === 1 || Number(m.status) === 2));
+      const src = usable ? lu : (rosterList.length ? rosterList : (lu || []));
+      return src.map(m => {
+        const r = byId[String(m.id)] || {};
+        return Object.assign({}, r, m, {
+          athleteId: m.athleteId || r.athleteId,
+          name: m.name || r.name,
+          jerseyNumber: m.jerseyNumber != null ? m.jerseyNumber : r.jerseyNumber
+        });
+      });
+    }
+    const sides = [gm.homeCompetitor, gm.awayCompetitor].filter(Boolean)
+      .map(t => ({ team: t, list: lineupFor(t) }));
+    if (!sides.length || !sides.some(x => x.list.length)) {
+      const empty = "<p class='note'>No players in this game yet.</p>";
+      $("lineup").innerHTML = empty;
+      if ($("fbstats")) $("fbstats").innerHTML = empty;
+      return;
+    }
+    const stamp = "<p class='note'>Updated " + new Date().toLocaleTimeString() + (isLive(g) ? " · refreshes every 15s" : "") + "</p>";
     let html = "";
-    [gm.homeCompetitor, gm.awayCompetitor].filter(Boolean).forEach(t => {
-      const list = members.filter(m => String(m.competitorId) === String(t.id));
-      html += '<div class="team-head tlink" data-id="' + esc(t.id) + '" data-sport="' + g._sport +
+    let statsHtml = "";
+    let anyStats = false;
+    sides.forEach(x => {
+      const t = x.team, list = x.list;
+      if (hasStatsIn(list)) anyStats = true;
+      const head = '<div class="team-head tlink" data-id="' + esc(t.id) + '" data-sport="' + g._sport +
         '" data-name="' + esc(t.name) + '" onclick="openTeamFromEl(this)">' + logo(t) + '<span>' + esc(t.name) + '</span></div>';
-      html += g._sport === 1 ? soccerBlock(list, t) : basketBlock(list, t);
+      if (g._sport === 1) {
+        statsHtml += head + footballStatsBlock(list, t);
+        html += head + soccerBlock(list, t);
+      } else {
+        html += head + basketBlock(list, t);
+      }
     });
+    const fb = $("fbstats");
+    if (fb) {
+      fb.innerHTML = anyStats ? statsHtml + stamp : "<p class='note'>Per-player game stats aren't in the feed for this game yet.</p>";
+    } else if (anyStats) {
+      html += stamp;
+    }
     $("lineup").innerHTML = html;
   }).catch(() => {
     if (CUR !== g) return;
@@ -820,13 +935,14 @@ function openGame(i) {
   $("ptitle").textContent = CUR.homeCompetitor.name + " - " + CUR.awayCompetitor.name;
   $("pbody").innerHTML = '<div id="pstats"></div>' +
     '<div id="events">Loading...</div>' +
+    (CUR._sport === 1 ? '<h2>Player stats</h2><div id="fbstats">Loading...</div>' : '') +
     '<h2>' + (CUR._sport === 1 ? "Lineups" : "Player stats") + '</h2>' +
     '<div id="lineup">Loading...</div>' +
     '<h2>Table: ' + esc(CUR.competitionDisplayName) + '</h2>' +
     '<div id="table">Loading...</div>';
   loadLineup();
   loadTable();
-  timer = setInterval(() => { loadLineup(); loadTable(); }, 30000);
+  timer = setInterval(() => { loadLineup(); loadTable(); }, isLive(CUR) ? 15000 : 60000);
 }
 
 function closePanel() {
