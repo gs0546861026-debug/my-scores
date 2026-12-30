@@ -509,6 +509,23 @@ function fmt(v) {
   if (v && typeof v === "object") return v.result || v.name || "";
   return v == null ? "" : v;
 }
+// One colour scale for every competition, by what the position earns:
+// dark green = the best destination, green = good (playoffs / main Europe),
+// light green = the lesser prize (play-in, secondary Europe, promotion play-off), red = bad.
+const TIERS = { dark: "#146c2e", green: "#2ecc71", light: "#a5f3b6", red: "#e53935", blue: "#1565c0", orange: "#ef6c00" };
+function tierOf(d, cid) {
+  const n = String((d && d.name) || "").toLowerCase();
+  if (/relegat|play-?out/.test(n)) return "red";
+  if (/^uefa champions league/.test(n)) return "blue";     // Europe: Champions League
+  if (/^uefa europa league/.test(n)) return "orange";       // Europe: Europa League
+  if (/conference/.test(n)) return "green";                 // Europe: Conference League
+  if (/^promotion$/.test(n) || /^champions?$/.test(n) || /^title/.test(n)) return "dark";
+  if (/play-?in/.test(n)) return "light";
+  if (/promotion play/.test(n)) return "light";
+  if (/next round/.test(n)) return Number(cid) === 6391 ? "green" : "light";  // BCL group winner vs EuroLeague play-in
+  return "green";
+}
+function tierColour(d, cid) { return TIERS[tierOf(d, cid)]; }
 function inkFor(hex) {
   const h = String(hex || "").replace("#", "");
   if (h.length < 6) return "#fff";
@@ -604,7 +621,8 @@ function standingsHtml(d, cid) {
         }).join("");
         const d = dests[r.dest];
         const z = d ? null : zoneFor(idx + 1);
-        const posStyle = d ? ' style="background:' + d.color + ';color:' + inkFor(d.color) + '"'
+        const pc = d ? tierColour(d, cid) : null;
+        const posStyle = pc ? ' style="background:' + pc + ';color:' + inkFor(pc) + '"'
           : z ? ' style="background:' + z.bg + ';color:' + z.fg + '"' : "";
         if (d) (used[r.dest] = used[r.dest] || []).push(idx + 1);
         const lr = liveRes[r.c.id];
@@ -619,7 +637,7 @@ function standingsHtml(d, cid) {
       if (keys.length) {
         out += '<div class="legend">' + keys.map(k => {
           const d = dests[k];
-          return '<span><span class="sw" style="background:' + d.color + '"></span>' + esc(d.name) + " (" + posRanges(used[k]) + ")</span>";
+          return '<span><span class="sw" style="background:' + tierColour(d, cid) + '"></span>' + esc(d.name) + " (" + posRanges(used[k]) + ")</span>";
         }).join("") + "</div>";
       }
       return out;
