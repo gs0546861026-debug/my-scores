@@ -90,9 +90,11 @@ const original = window.loadLineup;
 window.loadLineup = function () {
   const g = CUR;
   if (!g || g._sport !== 1) return original();
-  const old = $("fbstats");
-  if (old) { old.previousElementSibling.remove(); old.remove(); }
   return getJson(API + "game/?" + Q + "&gameId=" + g.id + "&withStats=true").then(j => {
     if (CUR !== g) return;
     const v = football(j.game);
-    $("events").innerHTML = v.
+    $("events").innerHTML = v.main;
+    $("lineup").innerHTML = v.lineups;
+  }).catch(() => { if (CUR === g) $("lineup").innerHTML = "<p class='note'>Could not load the lineups.</p>"; });
+};
+})();
