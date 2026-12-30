@@ -987,5 +987,6 @@ function closePanel() {
 loadGames().catch(e => setStatus("Error: " + e.message));
 setInterval(() => { loadGames().catch(() => {}); }, 60000);
 </script>
+<script src="lineup.js"></script> 
 </body>
 </html>
