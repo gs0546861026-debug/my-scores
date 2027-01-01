@@ -74,7 +74,7 @@
   navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('sw register failed', e); });
 
   function addButton() {
-    var span = document.querySelector('#topbar span');
+    var span = document.querySelector('#topbar > span:last-of-type') || document.querySelector('#topbar span:not(#status)');
     if (!span || document.getElementById('pushbtn')) return;
     var btn = document.createElement('button');
     btn.id = 'pushbtn';
