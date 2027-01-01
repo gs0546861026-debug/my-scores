@@ -117,8 +117,16 @@
     return null;
   }
 
+  function clearMarks() {
+    var els = document.querySelectorAll('.game.dl');
+    for (var i = 0; i < els.length; i++) els[i].classList.remove('dl');
+    dlEl = null;
+    clearTimeout(dlTimer);
+  }
+
   function mark(el) {
     if (!el) return;
+    clearMarks();
     dlEl = el;
     el.classList.add('dl');
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -134,6 +142,7 @@
   function followLink() {
     var id = matchFromHash();
     if (!id) return;
+    clearMarks();
     dlId = id;
     injectCss();
     var tries = 0;
