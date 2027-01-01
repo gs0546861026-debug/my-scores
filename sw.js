@@ -28,12 +28,17 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || './';
+  const raw = (event.notification.data && event.notification.data.url) || './';
+  const target = new URL(raw, self.registration.scope).href;
   event.waitUntil((async () => {
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of list) {
       if (client.url.indexOf('/my-scores/') !== -1) {
-        try { await client.focus(); return; } catch (err) {}
+        try { await client.focus(); } catch (err) {}
+        if (client.url !== target && client.navigate) {
+          try { await client.navigate(target); return; } catch (err) {}
+        }
+        return;
       }
     }
     await self.clients.openWindow(target);
