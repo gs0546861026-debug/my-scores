@@ -69,11 +69,12 @@
     Notification.requestPermission().then(finish, function () { finish('denied'); });
   }
 
-  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  var PUSH_OK = ('serviceWorker' in navigator) && ('PushManager' in window);
 
-  navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('sw register failed', e); });
+  if (PUSH_OK) navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('sw register failed', e); });
 
   function addButton() {
+    if (!PUSH_OK) return;
     var span = document.querySelector('#topbar > span:last-of-type') || document.querySelector('#topbar span:not(#status)');
     if (!span || document.getElementById('pushbtn')) return;
     var btn = document.createElement('button');
