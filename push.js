@@ -103,6 +103,16 @@
     document.head.appendChild(st);
   }
 
+  var lastRefresh = 0;
+
+  /* pull fresh scores as soon as a match link opens or brings the app back to the front */
+  function refreshNow() {
+    if (typeof loadGames !== 'function') return;
+    if (Date.now() - lastRefresh < 10000) return;
+    lastRefresh = Date.now();
+    try { loadGames().catch(function () {}); } catch (e) {}
+  }
+
   function gameElement(id) {
     var byAttr = document.querySelector('.game[data-gid="' + id + '"]');
     if (byAttr) return byAttr;
@@ -146,6 +156,7 @@
     clearMarks();
     dlId = id;
     injectCss();
+    refreshNow();
     var tries = 0;
     (function attempt() {
       var el = gameElement(dlId);
@@ -155,13 +166,19 @@
   }
 
   window.addEventListener('hashchange', function () { dlId = null; followLink(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && matchFromHash()) refreshNow();
+  });
   document.addEventListener('DOMContentLoaded', function () {
     var games = document.getElementById('games');
     if (!games) return;
     new MutationObserver(function () {
       if (!dlId) return;
       var el = gameElement(dlId);
-      if (el && !el.classList.contains('dl')) el.classList.add('dl');
+      if (!el) return;
+      if (!el.classList.contains('dl')) el.classList.add('dl');
+      var r = el.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > window.innerHeight) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }).observe(games, { childList: true });
   });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', followLink);
