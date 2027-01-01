@@ -131,12 +131,13 @@ setStatus("Script running...");
 
 // ===== EDIT THIS PART =====
 // Teams: n = name pattern, s = sports (1 = football, 2 = basketball)
+// h = sports that get the purple highlight (no h = the team's games still show, just without purple)
 const TEAMS = [
-  {id:"htel", label:"Hapoel Tel Aviv", n:/Hapoel Tel Aviv/, s:[1,2]},
-  {id:"mtel", label:"Maccabi Tel Aviv", n:/Maccabi Tel Aviv/, s:[1,2]},
-  {id:"hjer", label:"Hapoel Jerusalem", n:/Hapoel Jerusalem/, s:[1,2]},
+  {id:"htel", label:"Hapoel Tel Aviv", n:/Hapoel Tel Aviv/, s:[1,2], h:[1,2]},
+  {id:"mtel", label:"Maccabi Tel Aviv", n:/Maccabi Tel Aviv/, s:[1,2], h:[1,2]},
+  {id:"hjer", label:"Hapoel Jerusalem", n:/Hapoel Jerusalem/, s:[1,2], h:[2]},
   {id:"holon", label:"Hapoel Holon", n:/Hapoel Holon/, s:[2]},
-  {id:"liv", label:"Liverpool", n:/Liverpool/, s:[1]},
+  {id:"liv", label:"Liverpool", n:/Liverpool/, s:[1], h:[1]},
   {id:"por", label:"Portland Trail Blazers", n:/Trail Blazers/, s:[2]},
   {id:"sas", label:"San Antonio Spurs", n:/San Antonio/, s:[2]},
   {id:"okc", label:"Oklahoma City Thunder", n:/Oklahoma City/, s:[2]},
@@ -151,12 +152,12 @@ const TEAMS = [
   {id:"atm", label:"Atletico Madrid", n:/Atl.tico Madrid/, s:[1]},
   {id:"rma", label:"Real Madrid", n:/Real Madrid/, s:[1]},
   {id:"bar", label:"Barcelona", n:/Barcelona/, s:[1]},
-  {id:"bjer", label:"Beitar Jerusalem", n:/Beitar Jerusalem/, s:[1]},
-  {id:"mhai", label:"Maccabi Haifa", n:/Maccabi Haifa/, s:[1]},
+  {id:"bjer", label:"Beitar Jerusalem", n:/Beitar Jerusalem/, s:[1], h:[1]},
+  {id:"mhai", label:"Maccabi Haifa", n:/Maccabi Haifa/, s:[1], h:[1]},
   {id:"hhai", label:"Hapoel Haifa", n:/Hapoel Haifa/, s:[1]},
   {id:"mpt", label:"Maccabi Petah Tikva", n:/Maccabi Petah Tikva/, s:[1]},
   {id:"byeh", label:"Bnei Yehuda", n:/Bnei Yehuda/, s:[1]},
-  {id:"hbs", label:"Hapoel Beer Sheva", n:/Hapoel Beer Sheva/, s:[1]},
+  {id:"hbs", label:"Hapoel Beer Sheva", n:/Hapoel Beer Sheva/, s:[1], h:[1]},
   {id:"bsak", label:"Bnei Sakhnin", n:/Bnei Sakhnin/, s:[1]},
   {id:"mnet", label:"Maccabi Netanya", n:/Maccabi Netanya/, s:[1]},
   {id:"hpt", label:"Hapoel Petah Tikva", n:/Hapoel Petah Tikva/, s:[1]},
@@ -169,7 +170,9 @@ const TEAMS = [
   {id:"mci", label:"Manchester City", n:/Manchester City/, s:[1]},
   {id:"ars", label:"Arsenal", n:/Arsenal/, s:[1]},
   {id:"che", label:"Chelsea", n:/Chelsea/, s:[1]},
-  {id:"tot", label:"Tottenham", n:/Tottenham/, s:[1]}
+  {id:"tot", label:"Tottenham", n:/Tottenham/, s:[1]},
+  // Added: Paris Saint-Germain (games show, no purple highlight)
+  {id:"psg", label:"Paris Saint-Germain", n:/^PSG\s*$|Paris Saint.Germain/, s:[1]}
 ];
 
 const COMP_IDS = [42, 47, 569];
@@ -250,6 +253,10 @@ function saveSettings() {
 const teamOn = id => SETTINGS.team[id] !== false;
 function isFavTeam(name, sport) {
   return TEAMS.some(t => teamOn(t.id) && t.s.indexOf(sport) >= 0 && t.n.test(name || ""));
+}
+// Purple highlight is narrower than the followed teams: only teams that list h get it.
+function isHiTeam(name, sport) {
+  return TEAMS.some(t => t.h && teamOn(t.id) && t.h.indexOf(sport) >= 0 && t.n.test(name || ""));
 }
 function compDefault(g) {
   if (COMP_IDS.indexOf(g.competitionId) >= 0) return true;
@@ -424,7 +431,7 @@ function render() {
       const live = isLive(g);
       const played = !live && new Date(g.startTime) < now && hasScore(g);
       const mid = hasScore(g) && (live || played) ? h.score + " : " + a.score : g.startTime.slice(11, 16);
-      const hi = isFavTeam(h.name, g._sport) || isFavTeam(a.name, g._sport);
+      const hi = isHiTeam(h.name, g._sport) || isHiTeam(a.name, g._sport);
       const cls = (g._sport === 1 ? "fb" : "bk") + (hi ? " hi" : " lo");
       html += '<div class="game ' + cls + '" onclick="openGame(' + g._i + ')">' +
         '<div class="comp">' + compLogo(g.competitionId) + '<span>' + esc(g.competitionDisplayName) + '</span>' +
@@ -1182,3 +1189,4 @@ setInterval(() => { loadGames().catch(() => {}); }, 60000);
 <script src="lineup.js"></script> 
 </body>
 </html>
+
