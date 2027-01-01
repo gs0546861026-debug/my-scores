@@ -6,12 +6,15 @@ function showNotificationFromPayload(payload) {
   const p = payload || {};
   const title = p.title || 'Scores';
   const options = {
-    body: p.body || '',
+    body: String(p.body || '').replace(/\r\n/g, '\n'),
     icon: p.icon || 'icon-192.png',
     badge: p.badge || 'icon-192.png',
     data: { url: p.url || './' }
   };
-  if (p.tag) options.tag = p.tag;
+  if (p.tag) {
+    options.tag = p.tag;
+    options.renotify = true;
+  }
   if (p.vibrate) options.vibrate = p.vibrate;
   return self.registration.showNotification(title, options);
 }
