@@ -8,7 +8,7 @@ function showNotificationFromPayload(payload) {
   const options = {
     body: String(p.body || '').replace(/\r\n/g, '\n'),
     icon: p.icon || 'icon-192.png',
-    badge: p.badge || 'icon-192.png',
+    badge: p.badge || 'badge-96.png',
     data: { url: p.url || './' }
   };
   if (p.tag) {
