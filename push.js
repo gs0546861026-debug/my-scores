@@ -88,4 +88,72 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addButton);
   else addButton();
+
+  /* deep link: <app>#match=<gameId> scrolls to that game and highlights it */
+  var DL_CSS = '.game.dl{outline:2px solid #ffd400;outline-offset:-2px;animation:dlpulse 1.1s ease-in-out 3}' +
+    '@keyframes dlpulse{0%,100%{background:#2b2b2b}50%{background:#4a3a00}}';
+  var dlId = null, dlEl = null, dlTimer = null;
+
+  function injectCss() {
+    if (document.getElementById('dlcss')) return;
+    var st = document.createElement('style');
+    st.id = 'dlcss';
+    st.textContent = DL_CSS;
+    document.head.appendChild(st);
+  }
+
+  function gameElement(id) {
+    var byAttr = document.querySelector('.game[data-gid="' + id + '"]');
+    if (byAttr) return byAttr;
+    try {
+      if (typeof ALL !== 'undefined' && ALL && ALL.length) {
+        for (var i = 0; i < ALL.length; i++) {
+          if (String(ALL[i].id) === String(id)) {
+            return document.querySelector('.game[onclick="openGame(' + ALL[i]._i + ')"]');
+          }
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function mark(el) {
+    if (!el) return;
+    dlEl = el;
+    el.classList.add('dl');
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    clearTimeout(dlTimer);
+    dlTimer = setTimeout(function () { el.classList.remove('dl'); dlEl = null; }, 60000);
+  }
+
+  function matchFromHash() {
+    var m = /(?:^|[#&])match=([^&]+)/.exec(location.hash || '');
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+
+  function followLink() {
+    var id = matchFromHash();
+    if (!id) return;
+    dlId = id;
+    injectCss();
+    var tries = 0;
+    (function attempt() {
+      var el = gameElement(dlId);
+      if (el) { mark(el); return; }
+      if (++tries < 40) setTimeout(attempt, 500);
+    })();
+  }
+
+  window.addEventListener('hashchange', function () { dlId = null; followLink(); });
+  document.addEventListener('DOMContentLoaded', function () {
+    var games = document.getElementById('games');
+    if (!games) return;
+    new MutationObserver(function () {
+      if (!dlId) return;
+      var el = gameElement(dlId);
+      if (el && !el.classList.contains('dl')) el.classList.add('dl');
+    }).observe(games, { childList: true });
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', followLink);
+  else followLink();
 })();
