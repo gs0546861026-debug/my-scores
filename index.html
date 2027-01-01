@@ -426,7 +426,8 @@ function render() {
     html += '<h2 id="day-' + day + '">' + d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" }) + "</h2>";
     let prev = null;
     byDay[day].forEach(g => {
-      if (prev && prev.competitionId !== g.competitionId) html += '<div class="gap"></div>';
+      const sameComp = prev && prev.competitionId === g.competitionId;
+      if (prev && !sameComp) html += '<div class="gap"></div>';
       prev = g;
       const h = g.homeCompetitor, a = g.awayCompetitor;
       const live = isLive(g);
@@ -434,9 +435,12 @@ function render() {
       const mid = hasScore(g) && (live || played) ? h.score + " : " + a.score : g.startTime.slice(11, 16);
       const hi = isHiTeam(h.name, g._sport) || isHiTeam(a.name, g._sport);
       const cls = (g._sport === 1 ? "fb" : "bk") + (hi ? " hi" : " lo");
-      html += '<div class="game ' + cls + '" onclick="openGame(' + g._i + ')">' +
-        '<div class="comp">' + compLogo(g.competitionId) + '<span>' + esc(g.competitionDisplayName) + '</span>' +
-          (live ? '<span class="livetag">LIVE · ' + esc(liveInfo(g)) + '</span>' : '') + '</div>' +
+      const liveTag = live ? '<span class="livetag">LIVE · ' + esc(liveInfo(g)) + '</span>' : '';
+      // competition name only on the first game of a run; a live game keeps its LIVE tag either way
+      const compRow = sameComp
+        ? (live ? '<div class="comp">' + liveTag + '</div>' : '')
+        : '<div class="comp">' + compLogo(g.competitionId) + '<span>' + esc(g.competitionDisplayName) + '</span>' + liveTag + '</div>';
+      html += '<div class="game ' + cls + '" onclick="openGame(' + g._i + ')">' + compRow +
         '<div class="match">' +
           '<div class="team home tlink" data-i="' + g._i + '" data-side="home" onclick="event.stopPropagation();openTeamAt(this)">' + esc(h.name) + logo(h) + '</div>' +
           '<div class="mid">' + esc(mid) + '</div>' +
