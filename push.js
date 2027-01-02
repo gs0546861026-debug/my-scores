@@ -10,7 +10,25 @@
     return out;
   }
 
-  function sheet(title, text, code) {
+  var STORE_KEY = 'scores_push_endpoint';
+
+  function storedEndpoint() {
+    try { return localStorage.getItem(STORE_KEY); } catch (e) { return null; }
+  }
+  function storeEndpoint(ep) {
+    try { localStorage.setItem(STORE_KEY, ep); } catch (e) {}
+  }
+  function subJson(sub) {
+    return JSON.stringify(sub.toJSON ? sub.toJSON() : sub, null, 2);
+  }
+  function getSub(reg) {
+    return reg.pushManager.getSubscription().then(function (sub) {
+      if (sub) return sub;
+      return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) });
+    });
+  }
+
+  function sheet(title, text, code, renew) {
     var old = document.getElementById('pushsheet');
     if (old) old.remove();
     var wrap = document.createElement('div');
@@ -24,7 +42,9 @@
       '<div style="display:flex;gap:8px;margin-top:10px">' +
       (code ? '<button id="pushcopy" style="flex:1;background:#b00;color:#fff;border:0;border-radius:8px;padding:10px;font-size:14px">העתק</button>' : '') +
       '<button id="pushclose" style="flex:1;background:#333;color:#eee;border:1px solid #555;border-radius:8px;padding:10px;font-size:14px">סגור</button>' +
-      '</div></div>';
+      '</div>' +
+      (renew ? '<div style="text-align:center;margin-top:6px"><button id="pushrenew" style="background:none;border:0;color:#8ab4f8;font-size:13px;text-decoration:underline;padding:6px">צור קוד חדש</button></div>' : '') +
+      '</div>';
     document.body.appendChild(wrap);
     document.getElementById('pushclose').onclick = function () { wrap.remove(); };
     wrap.onclick = function (e) { if (e.target === wrap) wrap.remove(); };
@@ -40,29 +60,53 @@
         }
       };
     }
+    if (renew) {
+      document.getElementById('pushrenew').onclick = function () { renewSubscription(); };
+    }
+  }
+
+  function renewSubscription() {
+    navigator.serviceWorker.ready.then(function (reg) {
+      return reg.pushManager.getSubscription().then(function (sub) {
+        return sub ? sub.unsubscribe() : true;
+      }).then(function () { return getSub(reg); });
+    }).then(function (sub) {
+      storeEndpoint(sub.endpoint);
+      sheet('התראות גולים', 'נוצר קוד חדש. שלח אותו לאינסטינקט וההתראות יחזרו לעבוד.', subJson(sub), true);
+    }).catch(function (e) {
+      sheet('התראות גולים', 'שגיאה ביצירת קוד חדש: ' + (e && e.message ? e.message : e), null, false);
+    });
+  }
+
+  /* permission is still granted but the code the agent holds may be gone: mint one and hand it over */
+  function autoHeal() {
+    if (!PUSH_OK || !('Notification' in window) || Notification.permission !== 'granted') return;
+    navigator.serviceWorker.ready.then(getSub).then(function (sub) {
+      if (storedEndpoint() === sub.endpoint) return;
+      storeEndpoint(sub.endpoint);
+      sheet('התראות גולים',
+        'ההרשמה להתראות התחדשה. שלח את הקוד הזה לאינסטינקט שוב כדי שההתראות ימשיכו להגיע.',
+        subJson(sub), true);
+    }).catch(function () {});
   }
 
   function enable() {
     if (!('Notification' in window)) {
-      sheet('התראות גולים', 'הדפדפן הזה לא תומך בהתראות.', null);
+      sheet('התראות גולים', 'הדפדפן הזה לא תומך בהתראות.', null, false);
       return;
     }
     var finish = function (perm) {
       if (perm !== 'granted') {
-        sheet('התראות גולים', 'ההתראות חסומות. צריך לאשר אותן בהגדרות האתר (סמל המנעול ליד הכתובת) ואז ללחוץ שוב.', null);
+        sheet('התראות גולים', 'ההתראות חסומות. צריך לאשר אותן בהגדרות האתר (סמל המנעול ליד הכתובת) ואז ללחוץ שוב.', null, false);
         return;
       }
-      navigator.serviceWorker.ready.then(function (reg) {
-        return reg.pushManager.getSubscription().then(function (sub) {
-          if (sub) return sub;
-          return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) });
-        });
-      }).then(function (sub) {
+      navigator.serviceWorker.ready.then(getSub).then(function (sub) {
+        storeEndpoint(sub.endpoint);
         sheet('התראות גולים',
           'שלח את הקוד הזה לאינסטינקט. הוא ישמור אותו ומכאן כל גול יקפיץ התראה לטלפון, גם כשהאפליקציה סגורה.',
-          JSON.stringify(sub.toJSON ? sub.toJSON() : sub, null, 2));
+          subJson(sub), true);
       }).catch(function (e) {
-        sheet('התראות גולים', 'שגיאה בהרשמה: ' + (e && e.message ? e.message : e), null);
+        sheet('התראות גולים', 'שגיאה בהרשמה: ' + (e && e.message ? e.message : e), null, false);
       });
     };
     if (Notification.permission === 'granted') { finish('granted'); return; }
@@ -89,6 +133,8 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addButton);
   else addButton();
+
+  setTimeout(autoHeal, 1500);
 
   /* deep link: <app>#match=<gameId> scrolls to that game and highlights it */
   var DL_CSS = '.game.dl{outline:2px solid #ffd400;outline-offset:-2px;animation:dlpulse 1.1s ease-in-out 3}' +
