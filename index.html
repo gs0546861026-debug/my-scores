@@ -250,6 +250,27 @@ function saveSettings() {
   try { localStorage.setItem("myScoresV2", JSON.stringify(SETTINGS)); } catch (e) {}
 }
 
+// ----- Share this phone's team selection with someone else -----
+function myTeamsLink() {
+  const on = TEAMS.filter(t => teamOn(t.id)).map(t => t.id).join(",");
+  return location.origin + location.pathname + (on ? "?teams=" + encodeURIComponent(on) : "");
+}
+function shareTeams() {
+  const url = myTeamsLink();
+  const show = () => setStatus("Link copied: " + url);
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(show, show);
+  else show();
+}
+function adoptSharedTeams() {
+  const m = /[?&]teams=([^&]*)/.exec(location.search);
+  if (!m) return;
+  const ids = decodeURIComponent(m[1]).split(",").map(s => s.trim()).filter(Boolean);
+  if (!ids.length) return;
+  TEAMS.forEach(t => { SETTINGS.team[t.id] = ids.indexOf(t.id) >= 0; });
+  saveSettings();
+  try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) {}
+}
+
 // ----- Matching -----
 const teamOn = id => SETTINGS.team[id] !== false;
 function isFavTeam(name, sport) {
@@ -486,7 +507,8 @@ function toggleView() {
 // ---------- Settings ----------
 
 function openSettings() {
-  let html = "<div class='hint'>Teams: uncheck to hide a team's games.</div>";
+  let html = "<div class='row'><span>Share my teams</span><button onclick='shareTeams()' style='margin-left:auto;background:#333;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 10px;font-size:13px'>Copy link</button></div>" +
+    "<div class='hint'>Teams: uncheck to hide a team's games. Each phone keeps its own list.</div>";
   TEAMS.forEach(t => {
     html += '<div class="row"><input type="checkbox" ' + (teamOn(t.id) ? "checked" : "") +
       ' onchange="setTeam(\'' + t.id + '\', this.checked)">' + esc(t.label) + '</div>';
@@ -1188,6 +1210,7 @@ function closePanel() {
   updateTodayBtn();
 }
 
+adoptSharedTeams();
 loadGames().catch(e => setStatus("Error: " + e.message));
 setInterval(() => { loadGames().catch(() => {}); }, 60000);
 </script>

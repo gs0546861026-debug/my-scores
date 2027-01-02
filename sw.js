@@ -11,6 +11,7 @@ function showNotificationFromPayload(payload) {
     badge: p.badge || 'badge-96.png',
     data: { url: p.url || './' }
   };
+  if (p.image) options.image = p.image;
   if (p.tag) {
     options.tag = p.tag;
     options.renotify = true;

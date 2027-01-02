@@ -19,7 +19,14 @@
     try { localStorage.setItem(STORE_KEY, ep); } catch (e) {}
   }
   function subJson(sub) {
-    return JSON.stringify(sub.toJSON ? sub.toJSON() : sub, null, 2);
+    var o = sub.toJSON ? sub.toJSON() : JSON.parse(JSON.stringify(sub));
+    try {
+      if (typeof TEAMS !== 'undefined' && typeof teamOn === 'function') {
+        var on = TEAMS.filter(function (t) { return teamOn(t.id); }).map(function (t) { return t.label; });
+        if (on.length) o.teams = on;
+      }
+    } catch (e) {}
+    return JSON.stringify(o, null, 2);
   }
   function getSub(reg) {
     return reg.pushManager.getSubscription().then(function (sub) {
